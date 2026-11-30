@@ -35,7 +35,21 @@ set_env DB_DATABASE megourmet
 set_env DB_USERNAME app
 set_env DB_PASSWORD app
 
-php artisan key:generate --force
+php artisan config:clear
+
+# 再構築しても既存の暗号化データを読めるよう、設定済みのキーは維持する。
+if php -r '
+require "vendor/autoload.php";
+$app = require "bootstrap/app.php";
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+exit(config("app.key") ? 1 : 0);
+'; then
+  php artisan key:generate --force
+fi
+
+echo "DBテーブルとテスト用管理者を準備しています..."
+php artisan migrate --force
+php artisan db:seed --class=AdminSeeder --force
 
 echo "セットアップ完了。Laravelは http://localhost:8000 で開きます。"
 

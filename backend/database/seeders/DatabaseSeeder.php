@@ -2,7 +2,6 @@
 
 namespace Database\Seeders;
 
-use App\Models\User;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
@@ -15,12 +14,9 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        $attributes = User::factory()->make([
-            'employee_id' => 'DEV-0001',
-            'full_name' => 'Test User',
-            'email' => 'test@example.com',
-        ])->getAttributes();
-
-        User::firstOrCreate(['employee_id' => 'DEV-0001'], $attributes);
+        // 開発の土台には管理者1人だけを用意し、サンプルは個別に投入する。
+        if (app()->environment(['local', 'testing'])) {
+            $this->call(AdminSeeder::class);
+        }
     }
 }
