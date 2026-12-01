@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Rules\BcryptPassword;
 use Illuminate\Foundation\Http\FormRequest;
 
 class LoginRequest extends FormRequest
@@ -15,7 +16,12 @@ class LoginRequest extends FormRequest
     {
         return [
             'employee_id' => ['required', 'string', 'max:30'],
-            'password' => ['required', 'string'],
+            'password' => [
+                'bail',
+                'required',
+                'string',
+                new BcryptPassword('社員IDかパスワードが違います'),
+            ],
         ];
     }
 

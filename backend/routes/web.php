@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Auth\InitialSetupController;
 use App\Http\Controllers\Auth\LoginController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -33,17 +34,9 @@ Route::middleware('auth')->group(function () {
         ]);
     })->name('home');
 
-    Route::get('/initial-setup', function (Request $request) {
-        $user = $request->user();
+    Route::get('/initial-setup', [InitialSetupController::class, 'edit'])
+        ->name('initial-setup');
 
-        // 初回登録が必要な社員だけを対象にする
-        if ($user->role !== 'employee' || $user->is_initial_setup_completed) {
-            return redirect()->route('home');
-        }
-
-        return view('auth.status', [
-            'message' => '初回ユーザー登録画面：ここに登録フォームを作成します',
-            'user' => $user,
-        ]);
-    })->name('initial-setup');
+    Route::put('/initial-setup', [InitialSetupController::class, 'update'])
+        ->name('initial-setup.update');
 });
