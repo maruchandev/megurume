@@ -30,7 +30,8 @@ class RestaurantIndexRequest extends FormRequest
             'keyword' => ['nullable', 'string', 'max:150'],
             'genre' => ['nullable', 'integer', Rule::exists('genres', 'id')],
             'price_from' => ['nullable', 'integer', Rule::in(Restaurant::PRICE_OPTIONS)],
-            'price_to' => ['nullable', 'integer', Rule::in(Restaurant::PRICE_OPTIONS), 'gte:price_from'],
+            // 下限が指定されているときだけ、下限以上かを確認する
+            'price_to' => ['nullable', 'integer', Rule::in(Restaurant::PRICE_OPTIONS), ...($this->filled('price_from') ? ['gte:price_from'] : [])],
             'healthy_lunch' => ['nullable', 'boolean'],
             'favorite' => ['nullable', 'boolean'],
             'sort' => ['nullable', Rule::in(array_keys(self::SORTS))],
