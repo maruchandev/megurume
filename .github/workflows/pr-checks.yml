@@ -1,0 +1,55 @@
+name: PR checks
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Test the AI approval decision logic
+        run: python3 -B -m unittest discover -s .github/scripts -p "test_*.py" -v
+      - name: Build PHP test environment
+        run: docker build -t megurume-pr-tests ./backend
+      - name: Install PHP dependencies
+        run: |
+          cp backend/.env.example backend/.env
+          docker run --rm -v "$PWD:/workspace" -w /workspace/backend \
+            megurume-pr-tests composer install --no-interaction --prefer-dist --no-progress
+      - name: Check the changed PHP files with Pint
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          mapfile -d '' php_files < <(git diff --name-only --diff-filter=ACMR -z \
+            "$PR_BASE_SHA...$PR_HEAD_SHA" -- ':(glob)backend/**/*.php')
+          if (( ${#php_files[@]} > 0 )); then
+            docker run --rm -v "$PWD:/workspace" -w /workspace/backend \
+              megurume-pr-tests vendor/bin/pint --test -- "${php_files[@]#backend/}"
+          else
+            echo "No changed PHP files to format-check."
+          fi
+      - name: Run application tests with an isolated SQLite database
+        run: |
+          docker run --rm -v "$PWD:/workspace" -w /workspace/backend \
+            -e APP_ENV=testing \
+            -e "APP_KEY=base64:$(openssl rand -base64 32)" \
+            -e DB_CONNECTION=sqlite -e DB_DATABASE=:memory: -e DB_URL= \
+            -e SESSION_DRIVER=array -e CACHE_STORE=array \
+            -e MAIL_MAILER=array -e QUEUE_CONNECTION=sync \
+            megurume-pr-tests php artisan test --no-ansi
