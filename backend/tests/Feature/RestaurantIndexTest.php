@@ -150,6 +150,22 @@ class RestaurantIndexTest extends TestCase
             ->assertSessionHasErrors('price_to');
     }
 
+    public function test_price_range_may_have_only_one_side(): void
+    {
+        Restaurant::factory()->create(['name' => '安い店', 'price_min' => 500, 'price_max' => 800]);
+        Restaurant::factory()->create(['name' => '高い店', 'price_min' => 3000, 'price_max' => 4000]);
+
+        $this->actingAs($this->employee)->get(route('restaurants.index', ['price_to' => 1000]))
+            ->assertSessionHasNoErrors()
+            ->assertSee('安い店')
+            ->assertDontSee('高い店');
+
+        $this->get(route('restaurants.index', ['price_from' => 2000]))
+            ->assertSessionHasNoErrors()
+            ->assertSee('高い店')
+            ->assertDontSee('安い店');
+    }
+
     public function test_price_outside_the_offered_options_is_rejected(): void
     {
         $this->actingAs($this->employee)
