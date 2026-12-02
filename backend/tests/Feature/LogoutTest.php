@@ -20,11 +20,13 @@ class LogoutTest extends TestCase
             'password' => 'password',
         ])->assertRedirect(route('home'));
 
-        $this->get(route('home'))
+        $this->get(route('home'))->assertRedirect(route('restaurants.index'));
+
+        $this->get(route('restaurants.index'))
             ->assertOk()
             ->assertSee('action="'.route('logout').'"', false)
             ->assertSee('name="_token"', false)
-            ->assertSee($user->employee_id)
+            ->assertSee($user->full_name)
             ->assertDontSee($user->password, false);
 
         $session = app('session')->driver();
