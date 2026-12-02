@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Auth\InitialSetupController;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\RestaurantController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -25,14 +26,20 @@ Route::middleware('auth')->group(function () {
             return redirect()->route('initial-setup');
         }
 
-        // ホーム画面ができるまでの確認用表示
+        // 社員のホーム画面は店舗一覧
+        if ($user->role === 'employee') {
+            return redirect()->route('restaurants.index');
+        }
+
+        // 管理者ホーム画面ができるまでの確認用表示
         return view('auth.status', [
-            'message' => $user->role === 'admin'
-                ? '管理者ホーム：ログイン成功'
-                : '社員ホーム：ログイン成功',
+            'message' => '管理者ホーム：ログイン成功',
             'user' => $user,
         ]);
     })->name('home');
+
+    Route::get('/restaurants', [RestaurantController::class, 'index'])
+        ->name('restaurants.index');
 
     Route::get('/initial-setup', [InitialSetupController::class, 'edit'])
         ->name('initial-setup');
