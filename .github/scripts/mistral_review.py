@@ -8,6 +8,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path, PurePosixPath
 
+from neon_budget import NeonBudget
+
 BOT = "github-actions[bot]"
 MARKER = "<!-- mistral-ai-review -->"
 MAX_FILES = 30
@@ -33,20 +35,30 @@ lineは差分内の位置ではなくファイル上の実際の行番号です�
 問題がない場合のfindingsは空配列です。"""
 
 
-def request_json(url, token, method="GET", payload=None):
-    headers = {"Authorization": "Bearer " + token, "Accept": "application/json",
-               "User-Agent": "megurume-mistral-review"}
+class APIError(RuntimeError):
+    def __init__(self, status):
+        self.status = status
+        super().__init__(f"API request failed: HTTP {status}")
+
+
+def request_json(url, token, method="GET", payload=None, timeout=90, auth="bearer"):
+    headers = {"Accept": "application/json", "User-Agent": "megurume-mistral-review",
+               "Cache-Control": "no-cache"}
+    if auth == "gemini":
+        headers["x-goog-api-key"] = token
+    else:
+        headers["Authorization"] = "Bearer " + token
     data = None
     if payload is not None:
         headers["Content-Type"] = "application/json"
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(url, headers=headers, data=data, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=90) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.load(response)
     except urllib.error.HTTPError as error:
         # Response bodies and request data can contain private code; do not log them.
-        raise RuntimeError(f"API request failed: HTTP {error.code}") from None
+        raise APIError(error.code) from None
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
         raise RuntimeError("API connection or JSON response failed") from None
 
@@ -146,6 +158,101 @@ def safe_text(value, limit):
     return value[:limit].replace("@", "＠")
 
 
+def select_route(files, labels=()):
+    """Use Neon for critical changes, within the shared daily token budget."""
+    names = [name.lower() for item in files
+             for name in {item["filename"], item.get("previous_filename", item["filename"])}]
+    sensitive = any(
+        name.startswith(".github/") or is_private_path(name)
+        or any(part in name for part in ("/auth/", "/middleware/", "/policies/", "/models/", "/migrations/"))
+        or PurePosixPath(name).name in {
+            "web.php", "api.php", "composer.json", "composer.lock", "package.json",
+            "package-lock.json", "dockerfile", "docker-compose.yml", ".env.example"}
+        or name == "backend/bootstrap/app.php" for name in names)
+    light = bool(names) and all(
+        PurePosixPath(name).suffix in {".md", ".txt", ".css", ".scss"} for name in names)
+    security_change = not light and any(re.search(
+        r"\b(auth|authorize|password|csrf|token|permission|role|session|hash|gate|"
+        r"unprepared|dropIfExists|dropColumn|truncate|delete)\b", line, re.I)
+        for item in files for line in (item.get("patch") or "").splitlines()
+        if line.startswith(("+", "-")))
+    if sensitive or security_change:
+        route = {"provider": "mistral", "model": "zai-glm-5-3", "effort": "high",
+                 "limit": 16384, "level": "高", "reason": "認証・権限・DB・依存関係などの変更"}
+    elif light:
+        route = {"provider": "mistral", "model": "zai-glm-5-3-flash", "effort": "low",
+                 "limit": 8192, "level": "低", "reason": "文書・CSSのみの変更"}
+    else:
+        route = {"provider": "mistral", "model": "deepseek-v4-1-flash-1017", "effort": None,
+                 "limit": 8192, "level": "通常", "reason": "通常の機能変更"}
+    critical = any(any(part in name for part in ("/auth/", "/middleware/", "/policies/"))
+                   for name in names) or any(re.search(
+                       r"\b(dropIfExists|dropColumn|truncate|unprepared)\b", line, re.I)
+                       for item in files for line in (item.get("patch") or "").splitlines()
+                       if line.startswith(("+", "-")))
+    if critical or "ai:neon" in labels:
+        route.update(provider="gemini", model="gemini-4-neon", effort="low", limit=8192,
+                     level="最重要", reason="認証・権限・破壊的なDB変更、またはai:neonラベルによる指定")
+    return route
+
+
+def complete_review(endpoint, token, payload, filenames):
+    response = request_json(endpoint, token, "POST", payload, timeout=180)
+    try:
+        choice = response["choices"][0]
+        if choice.get("finish_reason") != "stop":
+            raise RuntimeError("AI review was incomplete; review not submitted")
+        content = choice["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        raise RuntimeError("AI response has no review content; review not submitted") from None
+    return parse_review(content, filenames)
+
+
+def budgeted_gemini(token, payload, filenames, budget, number, sha):
+    if budget is None:
+        raise RuntimeError("Neon daily token ledger is not configured")
+    model = payload["model"]
+    if not re.fullmatch(r"[A-Za-z0-9.-]+", model):
+        raise RuntimeError("Invalid Gemini model")
+    base = "https://generativelanguage.googleapis.com/v1beta/models/" + model
+    native = {
+        "systemInstruction": {"parts": [{"text": payload["messages"][0]["content"]}]},
+        "contents": [{"role": "user", "parts": [{"text": payload["messages"][1]["content"]}]}],
+        "generationConfig": {"responseMimeType": "application/json",
+                             "maxOutputTokens": payload["max_tokens"],
+                             "thinkingConfig": {"thinkingLevel": (payload.get("reasoning_effort") or "low").upper()}},
+    }
+    counted = request_json(base + ":countTokens", token, "POST",
+                           {"generateContentRequest": {"model": "models/" + model, **native}}, auth="gemini")
+    if not isinstance(counted, dict):
+        raise RuntimeError("Invalid Gemini token count; generation disabled")
+    ticket = budget.reserve(number, sha, counted.get("totalTokens"), payload["max_tokens"])
+    native["generationConfig"]["maxOutputTokens"] = ticket["output"]
+    # No generation call is permitted until the atomic reservation is persisted.
+    response = request_json(base + ":generateContent", token, "POST", native, timeout=180, auth="gemini")
+    if not isinstance(response, dict):
+        raise RuntimeError("Invalid Gemini response; token reservation retained")
+    usage = response.get("usageMetadata")
+    usage = usage if isinstance(usage, dict) else {}
+    total = usage.get("totalTokenCount")
+    if type(total) is not int or total < counted["totalTokens"]:
+        total = None
+    try:
+        ticket = budget.settle(ticket, total)
+    except RuntimeError:
+        # Retaining the full reservation is conservative if reconciliation fails.
+        ticket["settlement_failed"] = True
+    try:
+        candidate = response["candidates"][0]
+        if candidate.get("finishReason") != "STOP":
+            raise RuntimeError("Gemini review was incomplete")
+        content = "".join(part["text"] for part in candidate["content"]["parts"]
+                          if "text" in part and not part.get("thought"))
+    except (KeyError, IndexError, TypeError):
+        raise RuntimeError("Gemini response has no final review") from None
+    return parse_review(content, filenames), ticket
+
+
 def diff_locations(patch):
     """Return GitHub-commentable file lines, accepting only complete diff hunks."""
     locations = set()
@@ -206,13 +313,15 @@ def build_inline_comments(review, changes):
             for (path, side, line), messages in grouped.items()]
 
 
-def render_review(review, sha, tests_passed, omitted, model, comments=None, provider="mistral"):
+def render_review(review, sha, tests_passed, omitted, model, comments=None, provider="mistral", route=None):
     body = [MARKER, "### AIコードレビュー", f"対象コミット: `{sha}`",
             f"接続先: `{provider}`",
             f"モデル: `{safe_text(model, 100)}`",
             "区分: **コメントのみ。マージの承認は人間が行います。**",
             "自動テスト・Pint: " + ("成功" if tests_passed else "未成功"),
             "", safe_text(review["summary"], 1500)]
+    if route:
+        body.insert(5, f"重要度: **{route['level']}**／選択理由: {route['reason']}")
     verified = {(item["path"], item["side"], item["line"]) for item in (comments or [])}
     for finding in review["findings"]:
         location = (finding["file"], finding.get("side"), finding.get("line"))
@@ -230,12 +339,12 @@ def render_review(review, sha, tests_passed, omitted, model, comments=None, prov
     return "\n".join(body)
 
 
-def run(event, repository, github, api_key, model, reasoning_effort=None, provider="mistral"):
+def run(event, repository, github, api_key, model, reasoning_effort=None, provider="mistral", keys=None, budget=None):
     endpoints = {
         "mistral": "https://api.mistral.ai/v1/chat/completions",
         "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
     }
-    if provider not in endpoints:
+    if provider not in {*endpoints, "auto"}:
         raise RuntimeError("Unknown AI review provider")
     source = event.get("workflow_run", {})
     prs = source.get("pull_requests", [])
@@ -253,19 +362,33 @@ def run(event, repository, github, api_key, model, reasoning_effort=None, provid
         print("Skipped: closed, draft, forked, or superseded PR")
         return
     # An earlier AI vote must not survive a failed or incomplete re-review.
-    for old in github.pages(f"/pulls/{number}/reviews"):
+    old_reviews = list(github.pages(f"/pulls/{number}/reviews"))
+    for old in old_reviews:
         if (old["user"]["login"] == BOT and old["state"] == "APPROVED"
                 and MARKER in (old.get("body") or "")):
             github.call(f"/pulls/{number}/reviews/{old['id']}/dismissals", "PUT",
                         {"message": "AIレビューをコメント専用に変更したため、過去のAI承認を取り消します。"})
-    if not api_key:
-        secret = "GEMINI_API_KEY" if provider == "gemini" else "MISTRAL_API_KEY"
-        raise RuntimeError(f"Repository secret {secret} is not configured")
     files = github.call(f"/pulls/{number}/files?per_page=100&page=1")
     changes, omitted = collect_changes(files, pr["changed_files"])
+    mode = provider
+    labels = {item["name"] for item in pr.get("labels", [])}
+    if mode == "auto":
+        route = select_route(files, labels)
+        if len(files) < pr["changed_files"] and route["provider"] == "mistral":
+            route = select_route([{"filename": ".github/incomplete-files"}])
+            route["reason"] = "ファイル一覧に未取得部分があるため重要な変更として確認"
+    else:
+        route = {"provider": provider, "model": model, "effort": reasoning_effort,
+                 "limit": 8192, "level": "手動", "reason": "接続先の手動指定"}
+    credentials = keys if keys is not None else {provider: api_key}
+    provider, model, reasoning_effort = route["provider"], route["model"], route["effort"]
+    api_key = credentials.get(provider, "")
+    if not api_key and mode != "auto":
+        secret = "GEMINI_API_KEY" if provider == "gemini" else "MISTRAL_API_KEY"
+        raise RuntimeError(f"Repository secret {secret} is not configured")
     tests_passed = source.get("conclusion") == "success"
     if changes:
-        payload = {"model": model, "max_tokens": 8192,
+        payload = {"model": model, "max_tokens": route["limit"],
                    "response_format": {"type": "json_object"},
                    "messages": [{"role": "system", "content": SYSTEM_PROMPT},
                                 {"role": "user", "content": json.dumps({
@@ -277,15 +400,32 @@ def run(event, repository, github, api_key, model, reasoning_effort=None, provid
             if reasoning_effort not in {"none", "minimal", "low", "medium", "high", "xhigh", "max"}:
                 raise RuntimeError("Invalid reasoning effort; review not submitted")
             payload["reasoning_effort"] = reasoning_effort
-        response = request_json(endpoints[provider], api_key, "POST", payload)
         try:
-            choice = response["choices"][0]
-            if choice.get("finish_reason") != "stop":
-                raise RuntimeError("AI review was incomplete; review not submitted")
-            content = choice["message"]["content"]
-        except (KeyError, IndexError, TypeError):
-            raise RuntimeError("AI response has no review content; review not submitted") from None
-        review = parse_review(content, {item["file"] for item in changes})
+            if not api_key:
+                raise RuntimeError("Selected AI API key is not configured")
+            if provider == "gemini":
+                review, ticket = budgeted_gemini(api_key, payload, {item["file"] for item in changes},
+                                                budget, number, sha)
+                route["reason"] += (f"。Neon日次枠 {ticket['day']}（日本時間）: "
+                                    f"{ticket['used']}/{ticket['limit']} tokens（使用・予約済み）")
+                if ticket.get("settlement_failed"):
+                    route["reason"] += "。精算失敗のため最大予約を維持"
+            else:
+                review = complete_review(endpoints[provider], api_key, payload,
+                                         {item["file"] for item in changes})
+        except RuntimeError as error:
+            if mode != "auto" or not credentials.get("mistral"):
+                raise
+            # Never spend Neon automatically as a fallback. Retry once with the
+            # already validated Mistral/GLM low-effort configuration instead.
+            effort = "high" if provider == "gemini" else "low"
+            limit = 16384 if effort == "high" else 8192
+            route.update(provider="mistral", model="zai-glm-5-3", effort=effort, limit=limit,
+                         reason=route["reason"] + f"。選択モデルの処理失敗（{error}）のためGLMへ切り替え")
+            provider, model = route["provider"], route["model"]
+            payload.update(model=model, reasoning_effort=effort, max_tokens=limit, temperature=0.1)
+            review = complete_review(endpoints[provider], credentials[provider], payload,
+                                     {item["file"] for item in changes})
     else:
         review = {"verdict": "comment", "summary": "確認できるテキスト差分がありません。",
                   "findings": []}
@@ -297,7 +437,7 @@ def run(event, repository, github, api_key, model, reasoning_effort=None, provid
     comments = build_inline_comments(review, changes)
     submission = {
         "commit_id": sha, "event": "COMMENT",
-        "body": render_review(review, sha, tests_passed, omitted, model, comments, provider)}
+        "body": render_review(review, sha, tests_passed, omitted, model, comments, provider, route)}
     if comments:
         submission["comments"] = comments
     github.call(f"/pulls/{number}/reviews", "POST", submission)
@@ -309,12 +449,14 @@ if __name__ == "__main__":
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
         repository = os.environ["GITHUB_REPOSITORY"]
         github = GitHub(repository, os.environ["GITHUB_TOKEN"])
-        provider = os.getenv("AI_REVIEW_PROVIDER", "gemini")
+        provider = os.getenv("AI_REVIEW_PROVIDER", "auto")
         prefix = "GEMINI" if provider == "gemini" else "MISTRAL"
         default_model = "gemini-4-neon" if provider == "gemini" else "zai-glm-5-3"
         run(event, repository, github, os.getenv(prefix + "_API_KEY", ""),
             os.getenv(prefix + "_MODEL", default_model),
-            os.getenv(prefix + "_REASONING_EFFORT", "low"), provider)
+            os.getenv(prefix + "_REASONING_EFFORT", "low"), provider,
+            {"mistral": os.getenv("MISTRAL_API_KEY", ""), "gemini": os.getenv("GEMINI_API_KEY", "")},
+            NeonBudget(github, int(os.getenv("NEON_DAILY_TOKEN_LIMIT", "100000"))))
     except (RuntimeError, KeyError, ValueError) as error:
         print("AI review failed: " + str(error), file=sys.stderr)
         sys.exit(1)
