@@ -234,6 +234,21 @@ class RestaurantStoreTest extends TestCase
         $this->assertSame(0, Restaurant::count());
     }
 
+    public function test_form_still_renders_after_genres_were_sent_as_a_non_array(): void
+    {
+        // ジャンルが1件もないと、ジャンルの選択肢を描画する処理が動かない
+        Genre::factory()->create();
+
+        $this->actingAs($this->employee)
+            ->from(route('restaurants.create'))
+            ->post(route('restaurants.store'), ['name' => '店', 'address' => '住所', 'genres' => 'abc'])
+            ->assertRedirect(route('restaurants.create'))
+            ->assertSessionHasErrors('genres');
+
+        // 入力値を戻して再表示しても、エラー画面（500）にならない
+        $this->get(route('restaurants.create'))->assertOk()->assertSee('value="店"', false);
+    }
+
     public function test_photos_are_stored_and_their_paths_saved(): void
     {
         $this->actingAs($this->employee)->post(route('restaurants.store'), $this->payload([

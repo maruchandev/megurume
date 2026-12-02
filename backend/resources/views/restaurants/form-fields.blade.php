@@ -2,6 +2,9 @@
 @php
     $restaurant ??= null;
     $selectedGenreIds ??= [];
+    // 不正な送信で配列以外が入力値として戻ってきても、画面の表示が止まらないようにする
+    $checkedGenreIds = old('genres', $selectedGenreIds);
+    $checkedGenreIds = is_array($checkedGenreIds) ? array_map('intval', $checkedGenreIds) : [];
 @endphp
 
 @if ($errors->any())
@@ -36,7 +39,7 @@
     <legend>ジャンル（必須・{{ \App\Models\Restaurant::MAX_GENRES }}つまで）</legend>
     @foreach ($genres as $genre)
         <label>
-            <input type="checkbox" name="genres[]" value="{{ $genre->id }}" @checked(in_array($genre->id, array_map('intval', old('genres', $selectedGenreIds)), true))>
+            <input type="checkbox" name="genres[]" value="{{ $genre->id }}" @checked(in_array($genre->id, $checkedGenreIds, true))>
             {{ $genre->name }}
         </label>
     @endforeach
