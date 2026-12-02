@@ -1,4 +1,4 @@
-"""Review a tested PR using trusted default-branch code, then cast one AI vote."""
+"""Review a tested PR using trusted default-branch code; always submit COMMENT."""
 
 import json
 import os
@@ -20,14 +20,14 @@ SYSTEM_PROMPT = """あなたはLaravel 12 / PHP 8.3 / Bladeのコードレビュ
 書式・好みだけの指摘は不要です。修正が必要な具体的な問題を最大5件、日本語で示します。
 件数を埋める必要はありません。発生条件と差分上の根拠を説明できる問題だけを指摘します。
 既に存在するガードやフレームワーク標準の保護を無視した指摘、テスト追加だけの要望は含めません。
-安全性を判断する情報が不足するならverdictはcommentとしてください。
-テストが成功し、提示された変更全体を確認でき、修正が必要な問題がない場合だけapproveです。
+情報が不足する場合は、その制限を要約に明記し、問題を推測しないでください。
+あなたはコメント専用です。マージの承認・拒否を判断せず、確認結果と具体的な指摘だけを返します。
 次のJSONオブジェクトだけを返してください。
-verdictの値はapproveかcommentだけです。findingsにはfile、severity、message、line、sideを指定します。
+findingsにはfile、severity、message、line、sideを指定します。
 lineは差分内の位置ではなくファイル上の実際の行番号です。@@の変更前・変更後の開始行から求めます。
 追加行・変更後の文脈行はsideをRIGHT、削除行はLEFTにします。位置が不明ならlineとsideはnullです。
 行番号は推測しないでください。
-{"verdict":"approve","summary":"日本語の要約",
+{"summary":"日本語の要約",
  "findings":[{"file":"対象ファイル","severity":"high または medium または low",
  "message":"発生条件・問題・修正案","line":null,"side":null}]}
 問題がない場合のfindingsは空配列です。"""
@@ -118,36 +118,27 @@ def parse_review(content, filenames):
         text = []
         for chunk in content:
             if not isinstance(chunk, dict):
-                raise RuntimeError("Invalid Mistral content chunk; no approval sent")
+                raise RuntimeError("Invalid AI content chunk; review not submitted")
             if chunk.get("type") == "thinking":
                 continue
             if chunk.get("type") != "text" or not isinstance(chunk.get("text"), str):
-                raise RuntimeError("Unsupported Mistral content chunk; no approval sent")
+                raise RuntimeError("Unsupported AI content chunk; review not submitted")
             text.append(chunk["text"])
         content = "".join(text)
     try:
         review = json.loads(content)
     except (json.JSONDecodeError, TypeError):
-        raise RuntimeError("Mistral returned invalid review JSON; no approval sent") from None
-    if (not isinstance(review, dict) or not isinstance(review.get("verdict"), str)
-            or review.get("verdict") not in {"approve", "comment"}
-            or not isinstance(review.get("summary"), str)
+        raise RuntimeError("AI returned invalid review JSON; review not submitted") from None
+    if (not isinstance(review, dict) or not isinstance(review.get("summary"), str)
             or not isinstance(review.get("findings"), list) or len(review["findings"]) > 5):
-        raise RuntimeError("Mistral review schema mismatch; no approval sent")
+        raise RuntimeError("AI review schema mismatch; review not submitted")
     for finding in review["findings"]:
         if (not isinstance(finding, dict) or not isinstance(finding.get("file"), str)
                 or finding.get("file") not in filenames
                 or finding.get("severity") not in {"high", "medium", "low"}
                 or not isinstance(finding.get("message"), str)):
-            raise RuntimeError("Mistral finding schema mismatch; no approval sent")
+            raise RuntimeError("AI finding schema mismatch; review not submitted")
     return review
-
-
-def can_approve(review, tests_passed, omitted, files):
-    infrastructure = any(item["filename"].startswith((".github/workflows/", ".github/scripts/"))
-                         for item in files)
-    return (review["verdict"] == "approve" and not review["findings"]
-            and tests_passed and not omitted and not infrastructure)
 
 
 def safe_text(value, limit):
@@ -211,14 +202,15 @@ def build_inline_comments(review, changes):
         if message not in messages:
             messages.append(message)
     return [{"path": path, "side": side, "line": line,
-             "body": "**Mistral AIの指摘**\n\n" + "\n".join(messages)}
+             "body": "**AIレビューの指摘**\n\n" + "\n".join(messages)}
             for (path, side, line), messages in grouped.items()]
 
 
-def render_review(review, sha, approved, tests_passed, omitted, model, comments=None):
-    body = [MARKER, "### Mistral AIレビュー", f"対象コミット: `{sha}`",
+def render_review(review, sha, tests_passed, omitted, model, comments=None, provider="mistral"):
+    body = [MARKER, "### AIコードレビュー", f"対象コミット: `{sha}`",
+            f"接続先: `{provider}`",
             f"モデル: `{safe_text(model, 100)}`",
-            "判定: **Approve**" if approved else "判定: **承認せず、確認事項を提示**",
+            "区分: **コメントのみ。マージの承認は人間が行います。**",
             "自動テスト・Pint: " + ("成功" if tests_passed else "未成功"),
             "", safe_text(review["summary"], 1500)]
     verified = {(item["path"], item["side"], item["line"]) for item in (comments or [])}
@@ -231,14 +223,20 @@ def render_review(review, sha, approved, tests_passed, omitted, model, comments=
         body.append(f"- [{finding['severity']}] `{safe_text(finding['file'], 300)}`{note}: "
                     + safe_text(finding["message"], 1200))
     if omitted:
-        body.append("\n差分に未確認箇所があるため承認していません。")
+        body.append("\n差分に未確認箇所があります。人間が確認してください。")
         body.extend(f"- `{safe_text(item['file'], 300)}`: {item['reason']}" for item in omitted[:10])
-    body.append("\nAIの判定には誤りがあり得ます。作成者以外の人間も変更内容を確認してください。"
-                " レビュー基盤の変更はAIの承認対象外です。")
+    body.append("\nAIの指摘には誤りや見逃しがあり得ます。"
+                "作成者以外の人間が変更内容を確認し、Approveしてください。")
     return "\n".join(body)
 
 
-def run(event, repository, github, api_key, model, reasoning_effort=None):
+def run(event, repository, github, api_key, model, reasoning_effort=None, provider="mistral"):
+    endpoints = {
+        "mistral": "https://api.mistral.ai/v1/chat/completions",
+        "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    }
+    if provider not in endpoints:
+        raise RuntimeError("Unknown AI review provider")
     source = event.get("workflow_run", {})
     prs = source.get("pull_requests", [])
     if (source.get("event") != "pull_request" or source.get("name") != "PR checks"
@@ -259,50 +257,51 @@ def run(event, repository, github, api_key, model, reasoning_effort=None):
         if (old["user"]["login"] == BOT and old["state"] == "APPROVED"
                 and MARKER in (old.get("body") or "")):
             github.call(f"/pulls/{number}/reviews/{old['id']}/dismissals", "PUT",
-                        {"message": "最新の自動テストとAIレビューで再判定します。"})
+                        {"message": "AIレビューをコメント専用に変更したため、過去のAI承認を取り消します。"})
     if not api_key:
-        raise RuntimeError("Repository secret MISTRAL_API_KEY is not configured; no approval sent")
+        secret = "GEMINI_API_KEY" if provider == "gemini" else "MISTRAL_API_KEY"
+        raise RuntimeError(f"Repository secret {secret} is not configured")
     files = github.call(f"/pulls/{number}/files?per_page=100&page=1")
     changes, omitted = collect_changes(files, pr["changed_files"])
     tests_passed = source.get("conclusion") == "success"
     if changes:
-        payload = {"model": model, "temperature": 0.1, "max_tokens": 8192,
+        payload = {"model": model, "max_tokens": 8192,
                    "response_format": {"type": "json_object"},
                    "messages": [{"role": "system", "content": SYSTEM_PROMPT},
                                 {"role": "user", "content": json.dumps({
                                     "tests_passed": tests_passed, "omitted": omitted,
                                     "changes": changes}, ensure_ascii=False)}]}
+        if provider == "mistral":
+            payload["temperature"] = 0.1
         if reasoning_effort:
             if reasoning_effort not in {"none", "minimal", "low", "medium", "high", "xhigh", "max"}:
-                raise RuntimeError("Invalid reasoning effort; no approval sent")
+                raise RuntimeError("Invalid reasoning effort; review not submitted")
             payload["reasoning_effort"] = reasoning_effort
-        response = request_json("https://api.mistral.ai/v1/chat/completions", api_key,
-                                "POST", payload)
+        response = request_json(endpoints[provider], api_key, "POST", payload)
         try:
             choice = response["choices"][0]
             if choice.get("finish_reason") != "stop":
-                raise RuntimeError("Mistral review was incomplete; no approval sent")
+                raise RuntimeError("AI review was incomplete; review not submitted")
             content = choice["message"]["content"]
         except (KeyError, IndexError, TypeError):
-            raise RuntimeError("Mistral response has no review content; no approval sent") from None
+            raise RuntimeError("AI response has no review content; review not submitted") from None
         review = parse_review(content, {item["file"] for item in changes})
     else:
         review = {"verdict": "comment", "summary": "確認できるテキスト差分がありません。",
                   "findings": []}
-    approved = can_approve(review, tests_passed, omitted, files) and bool(changes)
     current = github.call(f"/pulls/{number}")
     if (current["state"] != "open" or current["head"]["sha"] != sha
             or current["base"].get("sha") != pr["base"].get("sha")):
-        print("Skipped: PR changed while Mistral was reviewing")
+        print("Skipped: PR changed while AI was reviewing")
         return
     comments = build_inline_comments(review, changes)
     submission = {
-        "commit_id": sha, "event": "APPROVE" if approved else "COMMENT",
-        "body": render_review(review, sha, approved, tests_passed, omitted, model, comments)}
+        "commit_id": sha, "event": "COMMENT",
+        "body": render_review(review, sha, tests_passed, omitted, model, comments, provider)}
     if comments:
         submission["comments"] = comments
     github.call(f"/pulls/{number}/reviews", "POST", submission)
-    print("AI review submitted: " + ("APPROVE" if approved else "COMMENT"))
+    print(f"AI review submitted: COMMENT ({provider}/{model})")
 
 
 if __name__ == "__main__":
@@ -310,9 +309,12 @@ if __name__ == "__main__":
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
         repository = os.environ["GITHUB_REPOSITORY"]
         github = GitHub(repository, os.environ["GITHUB_TOKEN"])
-        run(event, repository, github, os.getenv("MISTRAL_API_KEY", ""),
-            os.getenv("MISTRAL_MODEL", "zai-glm-5-3"),
-            os.getenv("MISTRAL_REASONING_EFFORT", "low"))
+        provider = os.getenv("AI_REVIEW_PROVIDER", "gemini")
+        prefix = "GEMINI" if provider == "gemini" else "MISTRAL"
+        default_model = "gemini-4-neon" if provider == "gemini" else "zai-glm-5-3"
+        run(event, repository, github, os.getenv(prefix + "_API_KEY", ""),
+            os.getenv(prefix + "_MODEL", default_model),
+            os.getenv(prefix + "_REASONING_EFFORT", "low"), provider)
     except (RuntimeError, KeyError, ValueError) as error:
         print("AI review failed: " + str(error), file=sys.stderr)
         sys.exit(1)

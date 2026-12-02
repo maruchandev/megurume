@@ -1,4 +1,4 @@
-name: Mistral review
+name: AI review
 
 on:
   workflow_run:
@@ -29,9 +29,13 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: .github/scripts
-      - name: Review the tested PR and submit the AI vote
+      - name: Review the tested PR and submit comments only
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          AI_REVIEW_PROVIDER: ${{ vars.AI_REVIEW_PROVIDER || 'gemini' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-4-neon' }}
+          GEMINI_REASONING_EFFORT: ${{ vars.GEMINI_REASONING_EFFORT || 'low' }}
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
           MISTRAL_MODEL: ${{ vars.MISTRAL_MODEL || 'zai-glm-5-3' }}
           MISTRAL_REASONING_EFFORT: ${{ vars.MISTRAL_REASONING_EFFORT || 'low' }}

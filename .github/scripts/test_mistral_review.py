@@ -63,10 +63,10 @@ class ReviewTests(unittest.TestCase):
             review.run(self.event, REPO, self.github, "not-a-real-key", "test-model")
         return api
 
-    def test_success_creates_real_approval_for_exact_tested_commit(self):
+    def test_model_approve_cannot_produce_github_approval(self):
         api = self.run_review()
         vote = self.github.submissions()[0]
-        self.assertEqual((vote["event"], vote["commit_id"]), ("APPROVE", SHA))
+        self.assertEqual((vote["event"], vote["commit_id"]), ("COMMENT", SHA))
         self.assertEqual(api.call_args.args[0], "https://api.mistral.ai/v1/chat/completions")
         payload = api.call_args.args[3]
         self.assertNotIn("not-a-real-key", json.dumps(payload))
@@ -102,12 +102,12 @@ class ReviewTests(unittest.TestCase):
             with self.subTest(item=item["changes"]):
                 changes, omitted = review.collect_changes([item], 1)
                 self.assertTrue(omitted)
-                self.assertFalse(review.can_approve(APPROVE, True, omitted, [item]))
+                self.assertEqual(changes == [], item["patch"] is None)
 
     def test_file_count_limit_prevents_approval(self):
         changes, omitted = review.collect_changes(FILES, 101)
         self.assertTrue(omitted)
-        self.assertFalse(review.can_approve(APPROVE, True, omitted, FILES))
+        self.assertEqual(len(changes), 1)
 
     def test_fork_and_old_test_run_are_skipped_before_mistral(self):
         for field in ["fork", "old"]:
@@ -140,7 +140,7 @@ class ReviewTests(unittest.TestCase):
     def test_invalid_or_incomplete_model_response_fails_without_approval(self):
         for result in [{"choices": [{"finish_reason": "stop", "message": {"content": "not JSON"}}]},
                        {"choices": [{"finish_reason": "length", "message": {"content": json.dumps(APPROVE)}}]},
-                       response({"verdict": ["approve"], "summary": "", "findings": []})]:
+                       response({"summary": [], "findings": []})]:
             with self.subTest(result=result):
                 with self.assertRaises(RuntimeError):
                     self.run_review(result)
@@ -154,7 +154,7 @@ class ReviewTests(unittest.TestCase):
 
     def test_model_cannot_ping_people(self):
         body = review.render_review({"summary": "@someone を確認", "findings": []}, SHA,
-                                    False, True, [], "model")
+                                    True, [], "model")
         self.assertNotIn("@someone", body)
 
     def test_reasoning_trace_is_not_used_or_published_as_review(self):
@@ -169,12 +169,12 @@ class ReviewTests(unittest.TestCase):
         self.assertIn(answer["summary"], vote["body"])
         self.assertNotIn(APPROVE["summary"], vote["body"])
 
-    def test_chunked_final_json_can_approve_tested_commit(self):
+    def test_chunked_final_json_remains_a_comment(self):
         text = json.dumps(APPROVE)
         self.run_review({"choices": [{"finish_reason": "stop", "message": {"content": [
             {"type": "text", "text": text[:20]}, {"type": "text", "text": text[20:]},
         ]}}]})
-        self.assertEqual(self.github.submissions()[0]["event"], "APPROVE")
+        self.assertEqual(self.github.submissions()[0]["event"], "COMMENT")
 
     def test_missing_or_invalid_final_chunks_cannot_approve(self):
         for content in [[], [{"type": "thinking", "thinking": []}],
@@ -192,6 +192,43 @@ class ReviewTests(unittest.TestCase):
         payload = api.call_args.args[3]
         self.assertEqual(payload["max_tokens"], 8192)
         self.assertEqual(payload["reasoning_effort"], "low")
+
+    def test_gemini_uses_google_endpoint_and_still_only_comments(self):
+        answer = {"summary": "確認しました。", "findings": []}
+        with patch.object(review, "request_json", return_value=response(answer)) as api:
+            review.run(self.event, REPO, self.github, "fake-gemini-key",
+                       "gemini-4-neon", "low", "gemini")
+        self.assertEqual(api.call_args.args[0],
+                         "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+        self.assertEqual(api.call_args.args[1], "fake-gemini-key")
+        self.assertNotIn("temperature", api.call_args.args[3])
+        vote = self.github.submissions()[0]
+        self.assertEqual(vote["event"], "COMMENT")
+        self.assertIn("gemini-4-neon", vote["body"])
+        self.assertIn("コメントのみ", vote["body"])
+        self.assertNotIn("fake-gemini-key", json.dumps(api.call_args.args[3]))
+
+    def test_model_cannot_request_changes_or_approve(self):
+        for verdict in ["approve", "comment", "REQUEST_CHANGES", "APPROVE"]:
+            with self.subTest(verdict=verdict):
+                self.github = FakeGitHub()
+                self.run_review(response({"verdict": verdict, "summary": "確認しました。", "findings": []}))
+                self.assertEqual(self.github.submissions()[0]["event"], "COMMENT")
+
+    def test_untrusted_provider_cannot_redirect_api_key(self):
+        with patch.object(review, "request_json") as api:
+            with self.assertRaisesRegex(RuntimeError, "provider"):
+                review.run(self.event, REPO, self.github, "fake-key", "model",
+                           provider="https://untrusted.example")
+            api.assert_not_called()
+        self.assertEqual(self.github.submissions(), [])
+
+    def test_missing_gemini_key_does_not_send_request(self):
+        with patch.object(review, "request_json") as api:
+            with self.assertRaisesRegex(RuntimeError, "GEMINI_API_KEY"):
+                review.run(self.event, REPO, self.github, "", "gemini-4-neon", provider="gemini")
+            api.assert_not_called()
+        self.assertEqual(self.github.submissions(), [])
 
     def test_incomplete_reasoning_response_cannot_approve(self):
         with self.assertRaisesRegex(RuntimeError, "incomplete"):
