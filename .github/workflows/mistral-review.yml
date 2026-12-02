@@ -33,5 +33,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
-          MISTRAL_MODEL: ${{ vars.MISTRAL_MODEL || 'mistral-small-latest' }}
+          MISTRAL_MODEL: ${{ vars.MISTRAL_MODEL || 'zai-glm-5-3' }}
+          MISTRAL_REASONING_EFFORT: ${{ vars.MISTRAL_REASONING_EFFORT || 'low' }}
         run: python3 -B .github/scripts/mistral_review.py

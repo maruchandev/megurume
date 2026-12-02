@@ -157,6 +157,48 @@ class ReviewTests(unittest.TestCase):
                                     False, True, [], "model")
         self.assertNotIn("@someone", body)
 
+    def test_reasoning_trace_is_not_used_or_published_as_review(self):
+        answer = {"verdict": "comment", "summary": "確認が必要です。", "findings": []}
+        result = {"choices": [{"finish_reason": "stop", "message": {"content": [
+            {"type": "thinking", "thinking": [{"type": "text", "text": json.dumps(APPROVE)}]},
+            {"type": "text", "text": json.dumps(answer)},
+        ]}}]}
+        self.run_review(result)
+        vote = self.github.submissions()[0]
+        self.assertEqual(vote["event"], "COMMENT")
+        self.assertIn(answer["summary"], vote["body"])
+        self.assertNotIn(APPROVE["summary"], vote["body"])
+
+    def test_chunked_final_json_can_approve_tested_commit(self):
+        text = json.dumps(APPROVE)
+        self.run_review({"choices": [{"finish_reason": "stop", "message": {"content": [
+            {"type": "text", "text": text[:20]}, {"type": "text", "text": text[20:]},
+        ]}}]})
+        self.assertEqual(self.github.submissions()[0]["event"], "APPROVE")
+
+    def test_missing_or_invalid_final_chunks_cannot_approve(self):
+        for content in [[], [{"type": "thinking", "thinking": []}],
+                        [{"type": "text", "text": 123}], ["not a chunk"],
+                        [{"type": "tool_call", "text": json.dumps(APPROVE)}]]:
+            with self.subTest(content=content):
+                with self.assertRaises(RuntimeError):
+                    self.run_review({"choices": [{"finish_reason": "stop",
+                                                   "message": {"content": content}}]})
+                self.assertEqual(self.github.submissions(), [])
+
+    def test_reasoning_budget_and_effort_are_sent_to_mistral(self):
+        with patch.object(review, "request_json", return_value=response()) as api:
+            review.run(self.event, REPO, self.github, "fake", "zai-glm-5-3", "low")
+        payload = api.call_args.args[3]
+        self.assertEqual(payload["max_tokens"], 8192)
+        self.assertEqual(payload["reasoning_effort"], "low")
+
+    def test_incomplete_reasoning_response_cannot_approve(self):
+        with self.assertRaisesRegex(RuntimeError, "incomplete"):
+            self.run_review({"choices": [{"finish_reason": "length", "message": {"content": [
+                {"type": "text", "text": json.dumps(APPROVE)}]}}]})
+        self.assertEqual(self.github.submissions(), [])
+
 
     def test_added_line_receives_inline_comment_on_exact_commit(self):
         self.run_review(response({"verdict": "comment", "summary": "修正が必要です。",
