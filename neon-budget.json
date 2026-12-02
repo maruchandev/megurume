@@ -1,1 +1,1 @@
-{"days": {"2026-12-02": {"entries": {"17:338472b341d5417a063a528178965f4d3f9b2b76": {"status": "reserved", "tokens": 26934}, "5:1f53802ade498f400fbd5eec940fc3289ee44cda": {"status": "settled", "tokens": 8001}}, "used": 34935}}, "version": 1}
+{"days": {"2026-12-02": {"entries": {"17:338472b341d5417a063a528178965f4d3f9b2b76": {"status": "settled", "tokens": 19525}, "5:1f53802ade498f400fbd5eec940fc3289ee44cda": {"status": "settled", "tokens": 8001}}, "used": 27526}}, "version": 1}
