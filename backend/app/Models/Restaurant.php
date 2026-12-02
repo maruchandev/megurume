@@ -65,6 +65,16 @@ class Restaurant extends Model
     }
 
     /**
+     * 写真を保存する列。店舗写真と料理写真1〜5。
+     *
+     * @return list<string>
+     */
+    public static function photoColumns(): array
+    {
+        return ['store_image', ...array_map(fn (int $number): string => "food_image_{$number}", range(1, self::MAX_FOOD_IMAGES))];
+    }
+
+    /**
      * @return BelongsTo<User, $this>
      */
     public function creator(): BelongsTo

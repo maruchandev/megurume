@@ -20,7 +20,7 @@
     @endif
 
     <h3>
-        {{ $restaurant->name }}
+        <a href="{{ route('restaurants.show', $restaurant) }}">{{ $restaurant->name }}</a>
         @if ($isFavorite)
             <span style="color: #e6b800" aria-label="お気に入り">★</span>
         @endif

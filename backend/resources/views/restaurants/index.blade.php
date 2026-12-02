@@ -9,7 +9,10 @@
     <x-header :user="$user" />
 
     <main>
+        <x-status-message />
+
         <h1>店舗一覧</h1>
+        <a href="{{ route('restaurants.create') }}">店舗登録</a>
 
         @if ($recommendations->isNotEmpty())
             <section>
@@ -84,8 +87,6 @@
                 </ul>
             @endif
         </form>
-
-        {{-- 店舗情報登録画面は別PRで追加するため、ルートができるまでリンクは置かない --}}
 
         @forelse ($restaurants as $restaurant)
             <x-restaurant-card

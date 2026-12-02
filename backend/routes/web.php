@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Auth\InitialSetupController;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\FavoriteController;
 use App\Http\Controllers\RestaurantController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -38,8 +39,28 @@ Route::middleware('auth')->group(function () {
         ]);
     })->name('home');
 
-    Route::get('/restaurants', [RestaurantController::class, 'index'])
-        ->name('restaurants.index');
+    // 店舗は社員だけが操作できる。管理者向けの画面は別に作成する
+    Route::middleware('employee')->group(function () {
+        Route::get('/restaurants', [RestaurantController::class, 'index'])
+            ->name('restaurants.index');
+        Route::get('/restaurants/create', [RestaurantController::class, 'create'])
+            ->name('restaurants.create');
+        Route::post('/restaurants', [RestaurantController::class, 'store'])
+            ->name('restaurants.store');
+        Route::get('/restaurants/{restaurant}', [RestaurantController::class, 'show'])
+            ->name('restaurants.show');
+        Route::get('/restaurants/{restaurant}/edit', [RestaurantController::class, 'edit'])
+            ->name('restaurants.edit');
+        Route::put('/restaurants/{restaurant}', [RestaurantController::class, 'update'])
+            ->name('restaurants.update');
+        Route::delete('/restaurants/{restaurant}', [RestaurantController::class, 'destroy'])
+            ->name('restaurants.destroy');
+
+        Route::post('/restaurants/{restaurant}/favorite', [FavoriteController::class, 'store'])
+            ->name('restaurants.favorite.store');
+        Route::delete('/restaurants/{restaurant}/favorite', [FavoriteController::class, 'destroy'])
+            ->name('restaurants.favorite.destroy');
+    });
 
     Route::get('/initial-setup', [InitialSetupController::class, 'edit'])
         ->name('initial-setup');
