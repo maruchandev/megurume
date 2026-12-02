@@ -21,6 +21,7 @@ class FakeGitHub:
     def __init__(self):
         self.calls = []
         self.reviews = []
+        self.comments = []
         self.files = copy.deepcopy(FILES)
         self.stale_after_review = False
         self.base_changed_after_review = False
@@ -29,10 +30,12 @@ class FakeGitHub:
                    "head": {"sha": SHA, "repo": {"full_name": REPO}}, "changed_files": 1}
 
     def pages(self, path):
-        return self.reviews
+        return self.comments if path.startswith("/issues/") else self.reviews
 
     def call(self, path, method="GET", payload=None):
         self.calls.append((path, method, payload))
+        if method == "POST" and path.startswith("/issues/"):
+            self.comments.append({"user": {"login": review.BOT}, **payload})
         if method != "GET":
             return {}
         if "/files?" in path:
@@ -46,7 +49,7 @@ class FakeGitHub:
         return pr
 
     def submissions(self):
-        return [body for path, method, body in self.calls if method == "POST"]
+        return [body for path, method, body in self.calls if method == "POST" and "event" in body]
 
 
 def response(body=APPROVE):
@@ -193,20 +196,18 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(payload["max_tokens"], 8192)
         self.assertEqual(payload["reasoning_effort"], "low")
 
-    def test_gemini_uses_google_endpoint_and_still_only_comments(self):
+    def test_gemini_still_only_comments(self):
         answer = {"summary": "確認しました。", "findings": []}
-        with patch.object(review, "request_json", return_value=response(answer)) as api:
+        ticket = {"day": "2026-12-02", "used": 4000, "limit": 100000}
+        with patch.object(review, "budgeted_gemini", return_value=(answer, ticket)) as api:
             review.run(self.event, REPO, self.github, "fake-gemini-key",
-                       "gemini-4-neon", "low", "gemini")
-        self.assertEqual(api.call_args.args[0],
-                         "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
-        self.assertEqual(api.call_args.args[1], "fake-gemini-key")
-        self.assertNotIn("temperature", api.call_args.args[3])
+                       "gemini-4-neon", "low", "gemini", budget=object())
+        self.assertEqual(api.call_args.args[0], "fake-gemini-key")
         vote = self.github.submissions()[0]
         self.assertEqual(vote["event"], "COMMENT")
         self.assertIn("gemini-4-neon", vote["body"])
         self.assertIn("コメントのみ", vote["body"])
-        self.assertNotIn("fake-gemini-key", json.dumps(api.call_args.args[3]))
+        self.assertIn("4000/100000", vote["body"])
 
     def test_model_cannot_request_changes_or_approve(self):
         for verdict in ["approve", "comment", "REQUEST_CHANGES", "APPROVE"]:
