@@ -21,10 +21,13 @@ SYSTEM_PROMPT = """あなたはLaravel 12 / PHP 8.3 / Bladeのコードレビュ
 安全性を判断する情報が不足するならverdictはcommentとしてください。
 テストが成功し、提示された変更全体を確認でき、修正が必要な問題がない場合だけapproveです。
 次のJSONオブジェクトだけを返してください。
-verdictの値はapproveかcommentだけです。findingsにはfile、severity、messageを指定します。
+verdictの値はapproveかcommentだけです。findingsにはfile、severity、message、line、sideを指定します。
+lineは差分内の位置ではなくファイル上の実際の行番号です。@@の変更前・変更後の開始行から求めます。
+追加行・変更後の文脈行はsideをRIGHT、削除行はLEFTにします。位置が不明ならlineとsideはnullです。
+行番号は推測しないでください。
 {"verdict":"approve","summary":"日本語の要約",
  "findings":[{"file":"対象ファイル","severity":"high または medium または low",
- "message":"発生条件・問題・修正案"}]}
+ "message":"発生条件・問題・修正案","line":null,"side":null}]}
 問題がない場合のfindingsは空配列です。"""
 
 
@@ -137,14 +140,80 @@ def safe_text(value, limit):
     return value[:limit].replace("@", "＠")
 
 
-def render_review(review, sha, approved, tests_passed, omitted, model):
+def diff_locations(patch):
+    """Return GitHub-commentable file lines, accepting only complete diff hunks."""
+    locations = set()
+    pending = set()
+    old_line = new_line = None
+    old_left = new_left = 0
+    for raw in patch.splitlines():
+        header = re.match(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", raw)
+        if header:
+            if old_line is not None and old_left == new_left == 0:
+                locations.update(pending)
+            pending = set()
+            old_line, new_line = int(header[1]), int(header[3])
+            old_left = int(header[2]) if header[2] is not None else 1
+            new_left = int(header[4]) if header[4] is not None else 1
+            continue
+        if old_line is None or raw.startswith("\\ No newline at end of file"):
+            continue
+        if raw.startswith("+") and new_left > 0:
+            pending.add(("RIGHT", new_line))
+            new_line += 1
+            new_left -= 1
+        elif raw.startswith("-") and old_left > 0:
+            pending.add(("LEFT", old_line))
+            old_line += 1
+            old_left -= 1
+        elif raw.startswith(" ") and old_left > 0 and new_left > 0:
+            pending.add(("RIGHT", new_line))
+            old_line += 1
+            new_line += 1
+            old_left -= 1
+            new_left -= 1
+        else:
+            # Malformed or clipped hunks must not produce guessed locations.
+            old_line = None
+            pending = set()
+    if old_line is not None and old_left == new_left == 0:
+        locations.update(pending)
+    return locations
+
+
+def build_inline_comments(review, changes):
+    allowed = {item["file"]: diff_locations(item["patch"]) for item in changes}
+    grouped = {}
+    for finding in review["findings"]:
+        line, side = finding.get("line"), finding.get("side")
+        if (type(line) is not int or line <= 0 or not isinstance(side, str)
+                or side not in {"LEFT", "RIGHT"}
+                or (side, line) not in allowed.get(finding["file"], set())):
+            continue
+        location = (finding["file"], side, line)
+        message = f"- [{finding['severity']}] " + safe_text(finding["message"], 1200)
+        messages = grouped.setdefault(location, [])
+        if message not in messages:
+            messages.append(message)
+    return [{"path": path, "side": side, "line": line,
+             "body": "**Mistral AIの指摘**\n\n" + "\n".join(messages)}
+            for (path, side, line), messages in grouped.items()]
+
+
+def render_review(review, sha, approved, tests_passed, omitted, model, comments=None):
     body = [MARKER, "### Mistral AIレビュー", f"対象コミット: `{sha}`",
             f"モデル: `{safe_text(model, 100)}`",
             "判定: **Approve**" if approved else "判定: **承認せず、確認事項を提示**",
             "自動テスト・Pint: " + ("成功" if tests_passed else "未成功"),
             "", safe_text(review["summary"], 1500)]
+    verified = {(item["path"], item["side"], item["line"]) for item in (comments or [])}
     for finding in review["findings"]:
-        body.append(f"- [{finding['severity']}] `{safe_text(finding['file'], 300)}`: "
+        location = (finding["file"], finding.get("side"), finding.get("line"))
+        positioned = (isinstance(location[1], str) and type(location[2]) is int
+                      and location in verified)
+        note = (f"（{finding['side']} {finding['line']}行目）" if positioned
+                else "（行位置を特定できないため本文に記載）")
+        body.append(f"- [{finding['severity']}] `{safe_text(finding['file'], 300)}`{note}: "
                     + safe_text(finding["message"], 1200))
     if omitted:
         body.append("\n差分に未確認箇所があるため承認していません。")
@@ -203,12 +272,17 @@ def run(event, repository, github, api_key, model):
                   "findings": []}
     approved = can_approve(review, tests_passed, omitted, files) and bool(changes)
     current = github.call(f"/pulls/{number}")
-    if current["state"] != "open" or current["head"]["sha"] != sha:
+    if (current["state"] != "open" or current["head"]["sha"] != sha
+            or current["base"].get("sha") != pr["base"].get("sha")):
         print("Skipped: PR changed while Mistral was reviewing")
         return
-    github.call(f"/pulls/{number}/reviews", "POST", {
+    comments = build_inline_comments(review, changes)
+    submission = {
         "commit_id": sha, "event": "APPROVE" if approved else "COMMENT",
-        "body": render_review(review, sha, approved, tests_passed, omitted, model)})
+        "body": render_review(review, sha, approved, tests_passed, omitted, model, comments)}
+    if comments:
+        submission["comments"] = comments
+    github.call(f"/pulls/{number}/reviews", "POST", submission)
     print("AI review submitted: " + ("APPROVE" if approved else "COMMENT"))
 
 
