@@ -1,6 +1,6 @@
 <?php
 
-// Temporary integration fixture. This file is not loaded by the application.
+// Standalone CLI example: php tools/ai-review-smoke.php
 function averageReceiptAmount(array $amounts): float
 {
     foreach ($amounts as $amount) {
@@ -11,3 +11,5 @@ function averageReceiptAmount(array $amounts): float
 
     return array_sum($amounts) / count($amounts);
 }
+
+echo averageReceiptAmount([]);
