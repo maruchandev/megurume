@@ -86,7 +86,7 @@ class DailyRecommendation extends Model
             static::insertOrIgnore($rows);
         }
 
-        return static::with('restaurant')
+        return static::with(['restaurant' => fn ($query) => $query->withAvg('reviews', 'rating')])
             ->where('user_id', $user->id)
             ->where('recommendation_date', $date)
             ->orderBy('display_order')

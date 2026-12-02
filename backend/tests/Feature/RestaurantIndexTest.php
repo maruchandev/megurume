@@ -166,6 +166,24 @@ class RestaurantIndexTest extends TestCase
             ->assertDontSee('安い店');
     }
 
+    public function test_restaurant_with_only_one_price_bound_is_treated_as_open_ended(): void
+    {
+        Restaurant::factory()->create(['name' => '最低値だけの店', 'price_min' => 800, 'price_max' => null]);
+        Restaurant::factory()->create(['name' => '最大値だけの店', 'price_min' => null, 'price_max' => 1000]);
+
+        $this->actingAs($this->employee);
+
+        // 「¥800〜」は上限なし、「〜¥1,000」は下限なしとして、指定した範囲と重なるかを見る
+        $this->get(route('restaurants.index', ['price_from' => 3000]))
+            ->assertSee('最低値だけの店')->assertDontSee('最大値だけの店');
+        $this->get(route('restaurants.index', ['price_to' => 500]))
+            ->assertSee('最大値だけの店')->assertDontSee('最低値だけの店');
+        $this->get(route('restaurants.index', ['price_from' => 500, 'price_to' => 1000]))
+            ->assertSee('最低値だけの店')->assertSee('最大値だけの店');
+        $this->get(route('restaurants.index', ['price_from' => 2000, 'price_to' => 3000]))
+            ->assertSee('最低値だけの店')->assertDontSee('最大値だけの店');
+    }
+
     public function test_price_outside_the_offered_options_is_rejected(): void
     {
         $this->actingAs($this->employee)
@@ -281,6 +299,22 @@ class RestaurantIndexTest extends TestCase
             $first->pluck('restaurant_id')->all(),
             DailyRecommendation::where('user_id', $this->employee->id)->orderBy('display_order')->pluck('restaurant_id')->all(),
         );
+    }
+
+    public function test_recommendation_card_shows_the_average_rating_and_favorite_star_even_when_not_on_the_list_page(): void
+    {
+        $restaurant = Restaurant::factory()->healthyLunch()->create(['name' => 'おすすめの店']);
+        Review::factory()->for($restaurant)->create(['rating' => 5]);
+        Review::factory()->for($restaurant)->create(['rating' => 4]);
+        Favorite::factory()->create(['user_id' => $this->employee->id, 'restaurant_id' => $restaurant->id]);
+
+        // 絞り込みで、おすすめの店舗が一覧のページに含まれない状態にする
+        $this->actingAs($this->employee)->get(route('restaurants.index', ['keyword' => '該当なし']))
+            ->assertSee('今日のおすすめ')
+            ->assertSee('おすすめの店')
+            ->assertSee('評価 4.5')
+            ->assertSee('aria-label="お気に入り"', false)
+            ->assertSee('条件に合う店舗がありません。');
     }
 
     public function test_recommendations_are_made_per_user_and_per_japan_date(): void
