@@ -30,7 +30,9 @@ AIに指摘がある場合、判断が不確かな場合、APIエラーの場合
 3. この設定ファイルを含むPRを、人間2名で確認してmainへマージします。workflow_runのレビュー処理は、mainに入った後から有効になります。
 4. 次の小さなPRで、BotのApproveと人間1名のApproveがGitHubの必要承認数に計上されることを確認します。キーと権限が未設定の状態では、AIによる承認は検証できません。
 
-モデルを変える場合は、ActionsのRepository variable **MISTRAL_MODEL** に、利用できるモデルIDを登録します。未指定時はmistral-small-latestです。利用料金とモデルの利用可否はMistralの契約によります。
+モデルを変える場合は、ActionsのRepository variable **MISTRAL_MODEL** に、利用できるモデルIDを登録します。未指定時は **zai-glm-5-3（GLM 5.3）** です。Mistral API経由で利用するZ.ai製のコード向けモデルで、既存のMISTRAL_API_KEYを使用します。利用料金とモデルの利用可否はMistralの契約によります。
+
+推論の強さはRepository variable **MISTRAL_REASONING_EFFORT** で変更できます。未指定時は **low**、GLM 5.3ではlow・high・maxを使用できます。出力上限は推論を含め8,192トークンです。推論過程はレビューに掲載せず、最終回答のJSONだけを使用します。上限に達して回答が途中で切れた場合は承認しません。他のモデルへ変えるときは、そのモデルで利用できる推論設定も確認してください。
 
 PRが既に開いている場合は、mainへの導入後、ActionsのPR checksから対象PRの実行を選び、Re-run all jobsを実行すると再レビューできます。コンフリクトがあるPRではpull_requestのテストが動かないため、先に競合を解消します。DraftとForkのPRはAI承認の対象外です。
 
@@ -58,4 +60,4 @@ Pythonの標準ライブラリだけを使用します。スクリプトのテ�
 python -B -m unittest discover -s .github/scripts -p "test_*.py" -v
 ```
 
-参考：[GitHub ActionsのApprove設定](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository)、[GitHubのルール設定](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)、[Mistral Chat API](https://docs.mistral.ai/api/endpoint/chat)。
+参考：[GitHub ActionsのApprove設定](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository)、[GitHubのルール設定](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)、[Mistral Chat API](https://docs.mistral.ai/api/endpoint/chat)、[GLM 5.3](https://docs.mistral.ai/models/zai-glm-5-3)、[推論モデルの応答形式](https://docs.mistral.ai/inference/conversations/reasoning)。

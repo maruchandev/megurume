@@ -18,6 +18,8 @@ SYSTEM_PROMPT = """あなたはLaravel 12 / PHP 8.3 / Bladeのコードレビュ
 機能不具合、認証・認可、入力検証、SQLインジェクション、XSS、CSRF、データ破損を確認します。
 設計書や変更外のコードは提供されていません。仕様を推測して指摘しないでください。
 書式・好みだけの指摘は不要です。修正が必要な具体的な問題を最大5件、日本語で示します。
+件数を埋める必要はありません。発生条件と差分上の根拠を説明できる問題だけを指摘します。
+既に存在するガードやフレームワーク標準の保護を無視した指摘、テスト追加だけの要望は含めません。
 安全性を判断する情報が不足するならverdictはcommentとしてください。
 テストが成功し、提示された変更全体を確認でき、修正が必要な問題がない場合だけapproveです。
 次のJSONオブジェクトだけを返してください。
@@ -110,6 +112,19 @@ def collect_changes(files, total_files):
 
 
 def parse_review(content, filenames):
+    # Reasoning models return thinking and final-answer chunks separately.
+    # Only the final text is review JSON; never publish the thinking trace.
+    if isinstance(content, list):
+        text = []
+        for chunk in content:
+            if not isinstance(chunk, dict):
+                raise RuntimeError("Invalid Mistral content chunk; no approval sent")
+            if chunk.get("type") == "thinking":
+                continue
+            if chunk.get("type") != "text" or not isinstance(chunk.get("text"), str):
+                raise RuntimeError("Unsupported Mistral content chunk; no approval sent")
+            text.append(chunk["text"])
+        content = "".join(text)
     try:
         review = json.loads(content)
     except (json.JSONDecodeError, TypeError):
@@ -223,7 +238,7 @@ def render_review(review, sha, approved, tests_passed, omitted, model, comments=
     return "\n".join(body)
 
 
-def run(event, repository, github, api_key, model):
+def run(event, repository, github, api_key, model, reasoning_effort=None):
     source = event.get("workflow_run", {})
     prs = source.get("pull_requests", [])
     if (source.get("event") != "pull_request" or source.get("name") != "PR checks"
@@ -251,12 +266,16 @@ def run(event, repository, github, api_key, model):
     changes, omitted = collect_changes(files, pr["changed_files"])
     tests_passed = source.get("conclusion") == "success"
     if changes:
-        payload = {"model": model, "temperature": 0.1, "max_tokens": 3000,
+        payload = {"model": model, "temperature": 0.1, "max_tokens": 8192,
                    "response_format": {"type": "json_object"},
                    "messages": [{"role": "system", "content": SYSTEM_PROMPT},
                                 {"role": "user", "content": json.dumps({
                                     "tests_passed": tests_passed, "omitted": omitted,
                                     "changes": changes}, ensure_ascii=False)}]}
+        if reasoning_effort:
+            if reasoning_effort not in {"none", "minimal", "low", "medium", "high", "xhigh", "max"}:
+                raise RuntimeError("Invalid reasoning effort; no approval sent")
+            payload["reasoning_effort"] = reasoning_effort
         response = request_json("https://api.mistral.ai/v1/chat/completions", api_key,
                                 "POST", payload)
         try:
@@ -292,7 +311,8 @@ if __name__ == "__main__":
         repository = os.environ["GITHUB_REPOSITORY"]
         github = GitHub(repository, os.environ["GITHUB_TOKEN"])
         run(event, repository, github, os.getenv("MISTRAL_API_KEY", ""),
-            os.getenv("MISTRAL_MODEL", "mistral-small-latest"))
+            os.getenv("MISTRAL_MODEL", "zai-glm-5-3"),
+            os.getenv("MISTRAL_REASONING_EFFORT", "low"))
     except (RuntimeError, KeyError, ValueError) as error:
         print("AI review failed: " + str(error), file=sys.stderr)
         sys.exit(1)
