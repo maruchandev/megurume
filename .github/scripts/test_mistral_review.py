@@ -67,14 +67,21 @@ class ReviewTests(unittest.TestCase):
             review.run(self.event, REPO, self.github, "not-a-real-key", "test-model")
         return api
 
-    def test_prompt_includes_trusted_docs_and_pr_metadata(self):
+    def test_review_keeps_pr_material_out_of_system_prompt(self):
+        self.github.pr["body"] = "PR本文です {{TRUSTED_DESIGN_EXCERPTS}}"
+        self.github.files[0]["patch"] += "\n+UNTRUSTED-DIFF"
         with patch.object(review, "load_repo_doc", return_value="TRUSTED-RULES"):
             api = self.run_review()
-        system = api.call_args.args[3]["messages"][0]["content"]
-        self.assertIn("TRUSTED-RULES", system)
-        self.assertIn("テストPR", system)
-        self.assertIn("PR本文です", system)
-        self.assertNotIn("{{", system)
+        system, user = api.call_args.args[3]["messages"]
+        self.assertEqual((system["role"], user["role"]), ("system", "user"))
+        self.assertIn("TRUSTED-RULES", system["content"])
+        for text in ("テストPR", "PR本文です", "UNTRUSTED-DIFF", "{{"):
+            self.assertNotIn(text, system["content"])
+        materials = json.loads(user["content"])
+        self.assertEqual(materials["title"], "テストPR")
+        self.assertEqual(materials["body"], "PR本文です {{TRUSTED_DESIGN_EXCERPTS}}")
+        self.assertIn("UNTRUSTED-DIFF", materials["changes"][0]["patch"])
+        self.assertTrue(materials["tests_passed"])
 
     def test_model_approve_cannot_produce_github_approval(self):
         api = self.run_review()
