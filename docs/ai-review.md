@@ -26,9 +26,9 @@ AIに指摘があっても、それだけでマージを禁止する設定には
 | 重要度 | 変更の例 | モデル |
 | --- | --- | --- |
 | 低 | Markdown・テキスト・CSSのみ | Mistral経由のGLM 5.3 Flash（low） |
-| 通常 | 通常のPHP・Bladeなど | Mistral経由のDeepSeek V4.1 Flash 1017 |
+| 通常 | 通常のPHP・Bladeなど | Mistral Large 4 |
 | 高 | Model・Migration・ルート・依存関係・Actions、権限関連の変更行 | Mistral経由のGLM 5.3（high） |
-| 最重要 | Auth・Middleware・Policy配下、破壊的なDB変更 | Gemini 4 Neon。日次枠がなければGLM 5.3へ切り替えます。 |
+| 最重要 | Auth・Middleware・Policy配下、破壊的なDB変更 | Gemini 4 Neon（high）。日次枠がなければGLM 5.3へ切り替えます。 |
 
 判定は目安です。ファイル名の変更前も確認しますが、設計上の重要度を完全に判定する機能ではありません。人間の確認は省略しません。
 
@@ -38,7 +38,7 @@ AIに指摘があっても、それだけでマージを禁止する設定には
 
 ## Neonの1日上限
 
-**10万トークン／日。入力・出力・推論を合計し、日本時間0時に日付を切り替えます。** このリポジトリのレビューで導入後に開始したリクエストを集計します。導入前の利用や、同じキーを他のサービスで使った分は集計対象外です。利用開始日の日本時間で計上します。
+**既定は20万トークン／日です。** 入力・出力・推論を合計し、日本時間0時に日付を切り替えます。リポジトリの設定変数で上書きできます。このリポジトリのレビューで開始したリクエストを、利用開始日の日本時間で計上します。
 
 1. GoogleのcountTokensで、システム指示と差分を含む入力トークン数を確認します。
 2. 入力の余裕分と最大出力分を加え、共有台帳へ予約してからNeonを呼び出します。残り枠に応じて出力上限を縮め、最低2,048トークンの出力枠も取れない場合はMistralへ切り替えます。
@@ -58,7 +58,7 @@ Settings → Secrets and variables → Actionsで設定します。APIキーはS
 | 設定 | 種類 | 値・用途 |
 | --- | --- | --- |
 | AI_REVIEW_PROVIDER | Variable | autoが通常運用。mistral・geminiで手動指定もできます。 |
-| NEON_DAILY_TOKEN_LIMIT | Variable | 100000。0ならNeonを停止します。 |
+| NEON_DAILY_TOKEN_LIMIT | Variable | 未設定時は200000。設定した値を優先し、0ならNeonを停止します。 |
 | GEMINI_API_KEY | Secret | GoogleのGemini APIキー |
 | MISTRAL_API_KEY | Secret | Mistral APIキー |
 | GEMINI_MODEL | Variable | 手動geminiモード用。既定gemini-4-neon |

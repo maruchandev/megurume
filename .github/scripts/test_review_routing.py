@@ -12,11 +12,11 @@ class RoutingTests(unittest.TestCase):
             route = review.select_route([{"filename": name}])
             self.assertEqual((route["provider"], route["model"]), ("mistral", "zai-glm-5-3-flash"))
 
-    def test_ordinary_php_and_blade_use_deepseek(self):
+    def test_ordinary_php_and_blade_use_large(self):
         for name in ["backend/app/Http/Controllers/RestaurantController.php",
                      "backend/resources/views/restaurants/index.blade.php"]:
             route = review.select_route([{"filename": name, "patch": "+return view('restaurants');"}])
-            self.assertEqual(route["model"], "deepseek-v4-1-flash-1017")
+            self.assertEqual(route["model"], "mistral-large-4")
             self.assertIsNone(route["effort"])
 
     def test_db_and_infrastructure_use_high_effort_glm(self):
@@ -32,7 +32,9 @@ class RoutingTests(unittest.TestCase):
     def test_auth_and_destructive_db_changes_can_use_neon(self):
         for item in [{"filename": "backend/app/Http/Controllers/Auth/LoginController.php"},
                      {"filename": "backend/database/migrations/new.php", "patch": "+$table->dropColumn('x');"}]:
-            self.assertEqual(review.select_route([item])["provider"], "gemini")
+            route = review.select_route([item])
+            self.assertEqual(route["provider"], "gemini")
+            self.assertEqual(route["effort"], "high")
 
     def test_sensitive_code_promotes_ordinary_controller_to_glm(self):
         route = review.select_route([{"filename": "backend/app/Http/Controllers/RestaurantController.php",
