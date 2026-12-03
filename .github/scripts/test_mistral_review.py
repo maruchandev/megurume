@@ -27,7 +27,8 @@ class FakeGitHub:
         self.base_changed_after_review = False
         self.pr_reads = 0
         self.pr = {"state": "open", "draft": False, "base": {"ref": "main", "sha": "c" * 40},
-                   "head": {"sha": SHA, "repo": {"full_name": REPO}}, "changed_files": 1}
+                   "head": {"sha": SHA, "repo": {"full_name": REPO}}, "changed_files": 1,
+                   "title": "テストPR", "body": "PR本文です"}
 
     def pages(self, path):
         return self.comments if path.startswith("/issues/") else self.reviews
@@ -66,6 +67,15 @@ class ReviewTests(unittest.TestCase):
             review.run(self.event, REPO, self.github, "not-a-real-key", "test-model")
         return api
 
+    def test_prompt_includes_trusted_docs_and_pr_metadata(self):
+        with patch.object(review, "load_repo_doc", return_value="TRUSTED-RULES"):
+            api = self.run_review()
+        system = api.call_args.args[3]["messages"][0]["content"]
+        self.assertIn("TRUSTED-RULES", system)
+        self.assertIn("テストPR", system)
+        self.assertIn("PR本文です", system)
+        self.assertNotIn("{{", system)
+
     def test_model_approve_cannot_produce_github_approval(self):
         api = self.run_review()
         vote = self.github.submissions()[0]
@@ -76,7 +86,7 @@ class ReviewTests(unittest.TestCase):
 
     def test_findings_do_not_approve(self):
         self.run_review(response({"verdict": "approve", "summary": "権限判定が必要です。",
-                                  "findings": [{"file": FILES[0]["filename"], "severity": "high",
+                                  "findings": [{"file": FILES[0]["filename"], "severity": "P1",
                                                 "message": "対象データの所有者を確認してください。"}]}))
         self.assertEqual(self.github.submissions()[0]["event"], "COMMENT")
 
@@ -240,7 +250,7 @@ class ReviewTests(unittest.TestCase):
 
     def test_added_line_receives_inline_comment_on_exact_commit(self):
         self.run_review(response({"verdict": "comment", "summary": "修正が必要です。",
-                                  "findings": [{"file": FILES[0]["filename"], "severity": "high",
+                                  "findings": [{"file": FILES[0]["filename"], "severity": "P1",
                                                 "line": 1, "side": "RIGHT",
                                                 "message": "@person この行に権限判定が必要です。"}]}))
         vote = self.github.submissions()[0]
@@ -253,7 +263,7 @@ class ReviewTests(unittest.TestCase):
 
     def test_deleted_line_receives_comment_on_left_side(self):
         self.run_review(response({"verdict": "comment", "summary": "必要な処理が削除されています。",
-                                  "findings": [{"file": FILES[0]["filename"], "severity": "high",
+                                  "findings": [{"file": FILES[0]["filename"], "severity": "P1",
                                                 "line": 1, "side": "LEFT", "message": "この検証は必要です。"}]}))
         self.assertEqual(self.github.submissions()[0]["comments"][0]["side"], "LEFT")
 
@@ -280,7 +290,7 @@ class ReviewTests(unittest.TestCase):
             with self.subTest(line=line, side=side):
                 self.github = FakeGitHub()
                 self.run_review(response({"verdict": "approve", "summary": "確認が必要です。",
-                                          "findings": [{"file": FILES[0]["filename"], "severity": "high",
+                                          "findings": [{"file": FILES[0]["filename"], "severity": "P1",
                                                         "line": line, "side": side,
                                                         "message": "修正が必要です。"}]}))
                 vote = self.github.submissions()[0]
@@ -290,7 +300,7 @@ class ReviewTests(unittest.TestCase):
                 self.assertIn("修正が必要です。", vote["body"])
 
     def test_same_line_findings_are_grouped_without_duplicate_comments(self):
-        finding = {"file": FILES[0]["filename"], "severity": "high", "line": 1,
+        finding = {"file": FILES[0]["filename"], "severity": "P1", "line": 1,
                    "side": "RIGHT", "message": "問題A"}
         changes, omitted = review.collect_changes(FILES, 1)
         comments = review.build_inline_comments({"findings": [finding, finding,
@@ -302,7 +312,7 @@ class ReviewTests(unittest.TestCase):
     def test_omitted_private_file_cannot_be_given_inline_comments(self):
         changes, omitted = review.collect_changes([{**FILES[0], "filename": "backend/.env"}], 1)
         comments = review.build_inline_comments({"findings": [{"file": "backend/.env",
-                                                                "severity": "high", "line": 1,
+                                                                "severity": "P1", "line": 1,
                                                                 "side": "RIGHT", "message": "problem"}]}, changes)
         self.assertEqual(comments, [])
 
