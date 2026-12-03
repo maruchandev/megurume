@@ -35,7 +35,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           AI_REVIEW_PROVIDER: ${{ vars.AI_REVIEW_PROVIDER || 'auto' }}
-          NEON_DAILY_TOKEN_LIMIT: ${{ vars.NEON_DAILY_TOKEN_LIMIT || '100000' }}
+          NEON_DAILY_TOKEN_LIMIT: ${{ vars.NEON_DAILY_TOKEN_LIMIT || '200000' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-4-neon' }}
           GEMINI_REASONING_EFFORT: ${{ vars.GEMINI_REASONING_EFFORT || 'low' }}
