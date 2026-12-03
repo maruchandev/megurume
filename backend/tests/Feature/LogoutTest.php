@@ -22,6 +22,10 @@ class LogoutTest extends TestCase
 
         $this->get(route('home'))
             ->assertOk()
+            ->assertSee('aria-label="メグルメのホーム"', false)
+            ->assertSee('マイページ')
+            ->assertSee('領収書提出一覧')
+            ->assertDontSee('ユーザー一覧')
             ->assertSee('action="'.route('logout').'"', false)
             ->assertSee('name="_token"', false)
             ->assertSee($user->employee_id)
@@ -60,6 +64,9 @@ class LogoutTest extends TestCase
         $this->actingAs($user)->get(route('home'))
             ->assertOk()
             ->assertSee('管理者ホーム：ログイン成功')
+            ->assertSee('ユーザー一覧')
+            ->assertSee('領収書提出一覧')
+            ->assertDontSee('マイページ')
             ->assertSee('ログアウト');
 
         $this->post(route('logout'))->assertRedirect(route('login'));
@@ -76,6 +83,8 @@ class LogoutTest extends TestCase
         $this->get(route('initial-setup'))
             ->assertOk()
             ->assertSee('ログアウト')
+            ->assertDontSee('マイページ')
+            ->assertDontSee('領収書提出一覧')
             ->assertDontSee($user->password, false);
 
         $this->post(route('logout'))->assertRedirect(route('login'));

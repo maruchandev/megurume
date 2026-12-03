@@ -1,19 +1,6 @@
-<!DOCTYPE html>
-<html lang="ja">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ログイン確認 | メグルメ</title>
-</head>
-<body>
-    <header>
-        <a href="{{ route('home') }}">メグルメ</a>
-        <x-logout-button />
-    </header>
-
-    <main>
-        <h1>{{ $message }}</h1>
-        <pre>{{ $user->toJson(JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT) }}</pre>
+<x-layouts.app title="ログイン確認">
+    <main class="space-y-4 px-3 py-5 sm:px-6 lg:px-8">
+        <h1 class="text-xl font-semibold">{{ $message }}</h1>
+        <pre class="overflow-x-auto text-sm">{{ $user->toJson(JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT) }}</pre>
     </main>
-</body>
-</html>
+</x-layouts.app>

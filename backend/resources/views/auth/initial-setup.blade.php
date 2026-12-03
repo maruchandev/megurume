@@ -1,20 +1,9 @@
-<!DOCTYPE html>
-<html lang="ja">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ユーザー登録 | メグルメ</title>
-</head>
-<body>
-    <header>
-        <span>メグルメ</span>
-        <x-logout-button />
-    </header>
-
-    <main>
-        <h1>ユーザー登録</h1>
+<x-layouts.app title="ユーザー登録" :show-menu="false">
+    <main class="mx-auto max-w-xl space-y-5 px-4 py-6">
+        <h1 class="text-xl font-semibold">ユーザー登録</h1>
 
         <form
+            class="space-y-4 [&_input]:block [&_input]:w-full [&_input]:rounded-md [&_input]:border [&_input]:border-stone-300 [&_input]:px-3 [&_input]:py-2 [&_input[readonly]]:bg-stone-100"
             method="POST"
             action="{{ route('initial-setup.update') }}"
             novalidate
@@ -117,8 +106,8 @@
                 </div>
             @endif
 
-            <button type="submit">登録</button>
+            <button class="cursor-pointer rounded-lg bg-stone-900 px-4 py-2 font-semibold text-white hover:bg-stone-700"
+                type="submit">登録</button>
         </form>
     </main>
-</body>
-</html>
+</x-layouts.app>
