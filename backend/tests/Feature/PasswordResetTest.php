@@ -48,10 +48,10 @@ class PasswordResetTest extends TestCase
             ->assertSessionHasErrors('password')->assertSessionMissing('_old_input.token');
         $this->assertSame(5, $employee->fresh()->failed_login_attempts);
 
-        $data = ['token' => $token, 'password' => 'new-password', 'password_confirmation' => 'new-password'];
+        $data = ['token' => $token, 'password' => '1234', 'password_confirmation' => '1234'];
         $this->post(route('password.update'), $data)->assertRedirect(route('login'));
         $this->get(route('login'))->assertSee('パスワードを再設定しました。');
-        $this->assertTrue(Hash::check('new-password', $employee->fresh()->password));
+        $this->assertTrue(Hash::check('1234', $employee->fresh()->password));
         $this->assertSame(0, $employee->fresh()->failed_login_attempts);
         $this->assertDatabaseMissing('password_reset_tokens', ['email' => $employee->email]);
 
@@ -59,7 +59,7 @@ class PasswordResetTest extends TestCase
         $this->post(route('password.update'), $data)->assertSessionHasErrors('password_reset');
 
         $this->post(route('login.store'), [
-            'employee_id' => $employee->employee_id, 'password' => 'new-password',
+            'employee_id' => $employee->employee_id, 'password' => '1234',
         ])->assertRedirect(route('home'));
         $this->assertAuthenticatedAs($employee);
     }
@@ -87,11 +87,16 @@ class PasswordResetTest extends TestCase
         $this->assertSame($deleted->password, User::withTrashed()->findOrFail($deleted->id)->password);
     }
 
-    public function test_cancelled_delivery_rolls_back_the_new_token(): void
+    public function test_cancelled_delivery_discards_the_token_after_the_issuance_transaction_ends(): void
     {
         config(['mail.default' => 'array']);
         $employee = User::factory()->create();
-        Event::listen(MessageSending::class, fn (): bool => false);
+        $transactionLevel = DB::transactionLevel();
+        Event::listen(MessageSending::class, function () use ($transactionLevel): bool {
+            $this->assertSame($transactionLevel, DB::transactionLevel());
+
+            return false;
+        });
 
         try {
             app(PasswordResetService::class)->sendLink($employee);
@@ -101,6 +106,28 @@ class PasswordResetTest extends TestCase
         }
 
         $this->assertDatabaseMissing('password_reset_tokens', ['email' => $employee->email]);
+    }
+
+    public function test_failed_delivery_does_not_discard_a_later_token(): void
+    {
+        config(['mail.default' => 'array']);
+        $employee = User::factory()->create();
+        $laterToken = null;
+        Event::listen(MessageSending::class, function () use ($employee, &$laterToken): bool {
+            $laterToken = Password::broker()->createToken($employee);
+
+            return false;
+        });
+
+        try {
+            app(PasswordResetService::class)->sendLink($employee);
+            $this->fail('再設定メールの取り消しが成功扱いになりました。');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('メール送信が取り消されました。', $exception->getMessage());
+        }
+
+        $this->assertNotNull($laterToken);
+        $this->assertTrue(Password::broker()->tokenExists($employee, $laterToken));
     }
 
     private function issueLink(User $employee): string
