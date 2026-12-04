@@ -256,7 +256,7 @@ def safe_text(value, limit):
 
 
 def select_route(files, labels=()):
-    """Use Neon for critical changes, within the shared daily token budget."""
+    """Use Neon for critical and high-importance changes, within the shared daily token budget."""
     names = [name.lower() for item in files
              for name in {item["filename"], item.get("previous_filename", item["filename"])}]
     sensitive = any(
@@ -274,10 +274,10 @@ def select_route(files, labels=()):
         for item in files for line in (item.get("patch") or "").splitlines()
         if line.startswith(("+", "-")))
     if sensitive or security_change:
-        route = {"provider": "mistral", "model": "zai-glm-5-3", "effort": "high",
-                 "limit": 16384, "level": "高", "reason": "認証・権限・DB・依存関係などの変更"}
+        route = {"provider": "gemini", "model": "gemini-4-neon", "effort": "high",
+                 "limit": 32768, "level": "高", "reason": "認証・権限・DB・依存関係などの変更"}
     elif light:
-        route = {"provider": "mistral", "model": "zai-glm-5-3-flash", "effort": "low",
+        route = {"provider": "mistral", "model": "zai-glm-5-4", "effort": "low",
                  "limit": 8192, "level": "低", "reason": "文書・CSSのみの変更"}
     else:
         route = {"provider": "mistral", "model": "mistral-large-4", "effort": None,
@@ -288,7 +288,7 @@ def select_route(files, labels=()):
                        for item in files for line in (item.get("patch") or "").splitlines()
                        if line.startswith(("+", "-")))
     if critical or "ai:neon" in labels:
-        route.update(provider="gemini", model="gemini-4-neon", effort="high", limit=8192,
+        route.update(provider="gemini", model="gemini-4-neon", effort="high", limit=32768,
                      level="最重要", reason="認証・権限・破壊的なDB変更、またはai:neonラベルによる指定")
     return route
 
@@ -520,7 +520,7 @@ def run(event, repository, github, api_key, model, reasoning_effort=None, provid
             # already validated Mistral/GLM low-effort configuration instead.
             effort = "high" if provider == "gemini" else "low"
             limit = 16384 if effort == "high" else 8192
-            route.update(provider="mistral", model="zai-glm-5-3", effort=effort, limit=limit,
+            route.update(provider="mistral", model="zai-glm-5-4", effort=effort, limit=limit,
                          reason=route["reason"] + f"。選択モデルの処理失敗（{error}）のためGLMへ切り替え")
             provider, model = route["provider"], route["model"]
             payload.update(model=model, reasoning_effort=effort, max_tokens=limit, temperature=0.1)
@@ -551,7 +551,7 @@ if __name__ == "__main__":
         github = GitHub(repository, os.environ["GITHUB_TOKEN"])
         provider = os.getenv("AI_REVIEW_PROVIDER", "auto")
         prefix = "GEMINI" if provider == "gemini" else "MISTRAL"
-        default_model = "gemini-4-neon" if provider == "gemini" else "zai-glm-5-3"
+        default_model = "gemini-4-neon" if provider == "gemini" else "zai-glm-5-4"
         run(event, repository, github, os.getenv(prefix + "_API_KEY", ""),
             os.getenv(prefix + "_MODEL", default_model),
             os.getenv(prefix + "_REASONING_EFFORT", "low"), provider,

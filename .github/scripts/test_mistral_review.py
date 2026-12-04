@@ -208,7 +208,7 @@ class ReviewTests(unittest.TestCase):
 
     def test_reasoning_budget_and_effort_are_sent_to_mistral(self):
         with patch.object(review, "request_json", return_value=response()) as api:
-            review.run(self.event, REPO, self.github, "fake", "zai-glm-5-3", "low")
+            review.run(self.event, REPO, self.github, "fake", "zai-glm-5-4", "low")
         payload = api.call_args.args[3]
         self.assertEqual(payload["max_tokens"], 8192)
         self.assertEqual(payload["reasoning_effort"], "low")
