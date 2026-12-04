@@ -3,7 +3,10 @@
 namespace Tests\Feature;
 
 use App\Services\MailSender;
+use Illuminate\Mail\Events\MessageSending;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
+use RuntimeException;
 use Tests\TestCase;
 
 class MailSenderTest extends TestCase
@@ -41,5 +44,20 @@ class MailSenderTest extends TestCase
         $this->assertSame('お知らせ', $email->getSubject());
         $this->assertSame($html, $email->getHtmlBody());
         $this->assertNull($email->getTextBody());
+    }
+
+    public function test_it_reports_when_laravel_cancels_sending(): void
+    {
+        config(['mail.default' => 'array']);
+        Event::listen(MessageSending::class, fn (): bool => false);
+
+        try {
+            app(MailSender::class)->send('employee@example.com', 'お知らせ', '本文');
+            $this->fail('取り消されたメールの送信が成功扱いになりました。');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('メール送信が取り消されました。', $exception->getMessage());
+        }
+
+        $this->assertCount(0, Mail::mailer('array')->getSymfonyTransport()->messages());
     }
 }

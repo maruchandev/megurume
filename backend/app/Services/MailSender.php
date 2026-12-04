@@ -28,6 +28,7 @@ class MailSender
             ? Mail::html($body, $addressMessage)
             : Mail::raw($body, $addressMessage);
 
+        // 送信前イベントが取り消すとLaravelはnullを返す。配送時の例外は呼び出し元に伝える。
         if ($sentMessage === null) {
             throw new RuntimeException('メール送信が取り消されました。');
         }
