@@ -60,4 +60,39 @@ class MailSenderTest extends TestCase
 
         $this->assertCount(0, Mail::mailer('array')->getSymfonyTransport()->messages());
     }
+
+    public function test_branded_email_includes_sender_name_logo_and_both_body_formats(): void
+    {
+        config([
+            'mail.default' => 'array',
+            'mail.from.name' => 'メグルメ',
+            'mail.brand_logo_url' => 'https://example.com/logo.png',
+        ]);
+
+        $body = "1行目\n<script>2行目</script>";
+        app(MailSender::class)->sendBranded('employee@example.com', 'お知らせ', $body);
+
+        $email = Mail::mailer('array')->getSymfonyTransport()->messages()->sole()->getOriginalMessage();
+        $this->assertSame('employee@example.com', $email->getTo()[0]->getAddress());
+        $this->assertSame('メグルメ', $email->getFrom()[0]->getName());
+        $this->assertSame('お知らせ', $email->getSubject());
+        $this->assertSame($body, $email->getTextBody());
+        $this->assertStringContainsString('src="https://example.com/logo.png"', $email->getHtmlBody());
+        $this->assertStringContainsString("1行目<br />\n&lt;script&gt;2行目&lt;/script&gt;", $email->getHtmlBody());
+        $this->assertStringNotContainsString('<script>', $email->getHtmlBody());
+    }
+
+    public function test_branded_email_displays_the_name_without_a_public_https_logo(): void
+    {
+        config([
+            'mail.default' => 'array',
+            'mail.brand_logo_url' => 'http://localhost/logo.png',
+        ]);
+
+        app(MailSender::class)->sendBranded('employee@example.com', 'お知らせ', '本文');
+
+        $email = Mail::mailer('array')->getSymfonyTransport()->messages()->sole()->getOriginalMessage();
+        $this->assertStringContainsString('メグルメ', $email->getHtmlBody());
+        $this->assertStringNotContainsString('<img', $email->getHtmlBody());
+    }
 }
