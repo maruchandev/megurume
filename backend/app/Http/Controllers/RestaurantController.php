@@ -42,7 +42,7 @@ class RestaurantController extends Controller
 
         // 料理写真を1枚ずつ保存
         foreach ($foodImages as $index => $image) {
-            $column = 'food_image_' . ($index + 1);
+            $column = 'food_image_'.($index + 1);
 
             $data[$column] = $image->store(
                 'restaurants',

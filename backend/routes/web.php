@@ -2,13 +2,12 @@
 
 use App\Http\Controllers\Auth\InitialSetupController;
 use App\Http\Controllers\Auth\LoginController;
-use App\Http\Controllers\RestaurantController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\RestaurantController;
 use App\Http\Middleware\EnsureEmployee;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
-
 
 // ログイン画面
 Route::view('/login', 'auth.login')->name('login');
@@ -52,7 +51,6 @@ Route::middleware('auth')->group(function () {
 
     Route::put('/initial-setup', [InitialSetupController::class, 'update'])
         ->name('initial-setup.update');
-
 
     // 店舗登録画面
     Route::get('/restaurants/create', [RestaurantController::class, 'create'])
