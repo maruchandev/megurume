@@ -146,6 +146,28 @@
         .selected-genres {
             margin-top: 10px;
         }
+        /* 店休日ボタン */
+        .closed-days-list {
+            display: flex;
+            gap: 5px;
+            margin-top: 8px;
+        }
+
+        .closed-day-button {
+            width: 40px;
+            height: 40px;
+            border: 1px solid #aaa;
+            border-radius: 5px;
+            background: white;
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        .closed-day-button.selected {
+            background: #d6eaff;
+            border-color: #4285c5;
+            color: #17558c;
+        }
     </style>
 </head>
 
@@ -208,14 +230,29 @@
 
         <!-- 店休日 -->
         <div>
-            <label for="closed_days">店休日</label>
+            <label>店休日</label>
+
+            <div class="closed-days-list">
+                @foreach (['月', '火', '水', '木', '金', '土', '日'] as $day)
+                    <button
+                        type="button"
+                        class="closed-day-button"
+                        data-day="{{ $day }}"
+                        onclick="toggleClosedDay(this)"
+                    >
+                        {{ $day }}
+                    </button>
+                @endforeach
+            </div>
+
+            <!-- Laravelに送信する値 -->
             <input
-                type="text"
+                type="hidden"
                 id="closed_days"
                 name="closed_days"
                 value="{{ old('closed_days') }}"
-                maxlength="100"
             >
+
             @error('closed_days')
                 <p>{{ $message }}</p>
             @enderror
@@ -226,24 +263,24 @@
             <label>価格帯</label>
 
             <div>
-                <label for="price_min">最低値</label>
+                <label for="price_min">￥</label>
                 <input
                     type="number"
                     id="price_min"
                     name="price_min"
-                    value="{{ old('price_min') }}"
+                    value="{{ old('price_min', 0) }}"
                     min="0"
                 >
 
                 <span>～</span>
 
-                <label for="price_max">最大値</label>
+                <label for="price_max"></label>
                 <input
                     type="number"
                     id="price_max"
                     name="price_max"
-                    value="{{ old('price_max') }}"
-                    min="0"
+                    value="{{ old('price_max' , 100) }}"
+                    min="100"
                 >
             </div>
 
@@ -742,6 +779,52 @@
             }
         });
 
+        // 選択中の店休日
+        let selectedClosedDays = [];
+
+        // 店休日の選択・解除
+        function toggleClosedDay(button) {
+            const day = button.dataset.day;
+
+            if (selectedClosedDays.includes(day)) {
+                // 選択解除
+                selectedClosedDays = selectedClosedDays.filter(
+                    selectedDay => selectedDay !== day
+                );
+
+                button.classList.remove('selected');
+
+            } else {
+                // 選択
+                selectedClosedDays.push(day);
+                button.classList.add('selected');
+            }
+
+            updateClosedDays();
+        }
+
+        // 選択内容を送信欄に反映
+        function updateClosedDays() {
+            document.getElementById('closed_days').value =
+                selectedClosedDays.join('、');
+        }
+
+        // 前回入力した店休日を復元
+        function initializeClosedDays() {
+            const oldValue = document.getElementById('closed_days').value;
+
+            if (oldValue) {
+                selectedClosedDays = oldValue.split('、');
+            }
+
+            document.querySelectorAll('.closed-day-button').forEach(button => {
+                if (selectedClosedDays.includes(button.dataset.day)) {
+                    button.classList.add('selected');
+                }
+            });
+        }
+
+        initializeClosedDays();
         initializeGenres();
     </script>
 

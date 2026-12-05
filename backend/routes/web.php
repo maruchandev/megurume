@@ -52,12 +52,12 @@ Route::middleware('auth')->group(function () {
     Route::put('/initial-setup', [InitialSetupController::class, 'update'])
         ->name('initial-setup.update');
 
-    // 店舗登録画面
-    Route::get('/restaurants/create', [RestaurantController::class, 'create'])
-        ->name('restaurants.create');
-    Route::post('/restaurants', [RestaurantController::class, 'store'])
-        ->name('restaurants.store');
     Route::middleware(EnsureEmployee::class)->group(function () {
+            // 店舗登録画面
+        Route::get('/restaurants/create', [RestaurantController::class, 'create'])
+            ->name('restaurants.create');
+        Route::post('/restaurants', [RestaurantController::class, 'store'])
+            ->name('restaurants.store');
         Route::get('/profile', [ProfileController::class, 'show'])->name('profile.show');
         Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     });
