@@ -15,10 +15,10 @@
 @endphp
 
 <header class="border-b border-stone-200 bg-white">
-    <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2.5 px-4 py-3 sm:px-6 lg:px-8">
-        <a class="inline-flex min-h-11 items-center gap-2 rounded-lg text-lg font-bold text-amber-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-800"
+    <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 sm:px-6 lg:px-8">
+        <a class="inline-flex min-h-11 items-center gap-2 rounded-md font-semibold text-stone-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800"
             href="{{ route('home') }}" aria-label="メグルメのホーム">
-            <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-amber-100 text-amber-900" aria-hidden="true">
+            <span class="grid size-9 shrink-0 place-items-center rounded-md border border-stone-300 bg-stone-50" aria-hidden="true">
                 <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
                     stroke-linecap="round" stroke-linejoin="round" focusable="false">
                     <path d="m3 11 9-8 9 8M5 9.5V21h14V9.5M9.5 21v-6h5v6" />
@@ -33,17 +33,17 @@
                     @if (\Illuminate\Support\Facades\Route::has($routeName))
                         <x-ui.button variant="secondary" :href="route($routeName)"
                             :aria-current="request()->routeIs($routeName) ? 'page' : 'false'"
-                            class="px-2.5 sm:px-3.5 aria-[current=page]:border-amber-700 aria-[current=page]:bg-amber-50">
+                            class="aria-[current=page]:border-amber-700 aria-[current=page]:bg-amber-50">
                             {{ $label }}
                         </x-ui.button>
                     @else
-                        <span class="inline-flex min-h-11 items-center rounded-lg border border-stone-200 bg-stone-100 px-2.5 text-sm font-semibold text-stone-600 sm:px-3.5"
+                        <span class="inline-flex min-h-11 items-center rounded-md border border-stone-200 bg-stone-100 px-4 text-sm font-semibold text-stone-600"
                             aria-disabled="true" title="準備中">{{ $label }}</span>
                     @endif
                 @endforeach
             @endif
 
-            <x-logout-button button-class="px-2.5 sm:px-3.5" />
+            <x-logout-button />
         </nav>
     </div>
 </header>

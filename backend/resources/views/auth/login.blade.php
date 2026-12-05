@@ -1,4 +1,4 @@
-<x-layouts.auth title="ログイン" :with-photo="true">
+<x-layouts.auth title="ログイン">
     @if (session('status'))
         <x-ui.alert tone="success">{{ session('status') }}</x-ui.alert>
     @endif

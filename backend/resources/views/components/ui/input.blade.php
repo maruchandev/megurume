@@ -3,7 +3,7 @@
 @php
     $id = $attributes->get('id');
     $classes = [
-        'block min-h-11 w-full rounded-lg border bg-white px-3 py-2 text-base text-stone-900 shadow-xs placeholder:text-stone-500 focus:border-amber-800 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-800 read-only:bg-stone-100',
+        'block min-h-11 w-full rounded-md border bg-white px-3 py-2 text-base text-stone-900 placeholder:text-stone-500 focus:border-amber-800 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-800 read-only:bg-stone-100',
         'border-stone-400' => ! $error,
         'border-red-700' => $error,
     ];

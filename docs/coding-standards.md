@@ -66,7 +66,7 @@ Controllerの処理名は、一覧index、登録画面create、登録store、詳
 
 ## 3 Bladeと画面の書き方
 
-画面の配色、余白、Tailwindと共通部品の使い方は[案AのUIガイド](ui-design.md)に従います。
+画面の配色、余白、Tailwindと共通部品の使い方は[UIガイド](ui-design.md)に従います。
 
 ### 共通部品を使う
 

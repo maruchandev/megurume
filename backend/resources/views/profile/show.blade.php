@@ -38,7 +38,7 @@
 
         <dialog id="profile-edit" aria-labelledby="profile-edit-title"
             @if ($errors->getBag('profile')->any()) data-reopen @endif
-            class="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-xl overflow-y-auto rounded-2xl border border-stone-200 bg-white p-5 text-stone-900 shadow-xl backdrop:bg-stone-900/45 sm:p-7">
+            class="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-xl overflow-y-auto rounded-md border border-stone-300 bg-white p-5 text-stone-900 backdrop:bg-stone-900/40 sm:p-6">
             <div class="mb-5 flex items-center justify-between gap-4">
                 <h2 id="profile-edit-title" class="text-xl font-semibold">ユーザー情報編集</h2>
                 <form method="dialog">

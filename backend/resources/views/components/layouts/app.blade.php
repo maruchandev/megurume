@@ -11,7 +11,7 @@
         crossorigin="anonymous"></script>
     @stack('styles')
 </head>
-<body class="min-h-dvh bg-[#faf8f4] font-sans text-stone-900 antialiased">
+<body class="min-h-dvh bg-stone-50 font-sans text-stone-900 antialiased">
     @auth
         @if ($showHeader)
             <x-header :user="auth()->user()" :show-menu="$showMenu" />
