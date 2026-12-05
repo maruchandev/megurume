@@ -5,19 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $subject }}</title>
 </head>
-<body style="margin: 0; background: #f5f5f4; color: #292524; font-family: Arial, sans-serif;">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background: #f5f5f4;">
+<body style="margin: 0; background: #faf8f4; color: #292524; font-family: Arial, sans-serif;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background: #faf8f4;">
         <tr>
             <td align="center" style="padding: 24px 12px;">
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0"
                     style="max-width: 560px; background: #ffffff; border: 1px solid #e7e5e4;">
                     <tr>
-                        <td style="padding: 20px 24px; border-top: 4px solid #166534; border-bottom: 1px solid #e7e5e4;">
+                        <td style="padding: 20px 24px; border-top: 4px solid #92400e; border-bottom: 1px solid #e7e5e4;">
                             @if ($logoUrl)
                                 <img src="{{ $logoUrl }}" alt="" width="40"
                                     style="width: 40px; height: auto; margin-right: 8px; vertical-align: middle;">
                             @endif
-                            <strong style="color: #166534; font-size: 20px; vertical-align: middle;">メグルメ</strong>
+                            <strong style="color: #92400e; font-size: 20px; vertical-align: middle;">メグルメ</strong>
                         </td>
                     </tr>
                     <tr>
@@ -29,7 +29,7 @@
                             @if ($actionUrl)
                                 <p style="margin: 16px 0 0;">
                                     <a href="{{ $actionUrl }}"
-                                        style="display: inline-block; padding: 10px 18px; background: #166534; color: #ffffff; border-radius: 6px; font-weight: bold; text-decoration: none;"
+                                        style="display: inline-block; padding: 10px 18px; background: #92400e; color: #ffffff; border-radius: 6px; font-weight: bold; text-decoration: none;"
                                     >@yield('action-label', 'リンクを開く')</a>
                                 </p>
                             @endif
