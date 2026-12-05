@@ -12,9 +12,8 @@
 | GET | `/` | `home` | 社員・管理者のホーム | main（確認用画面） |
 | GET | `/initial-setup` | `initial-setup` | 初回登録未完了の社員 | main |
 | PUT | `/initial-setup` | `initial-setup.update` | 初回登録未完了の社員 | main |
-| GET | `/profile` | `profile.show` | 社員本人のマイページ | 案 |
-| PATCH | `/profile` | `profile.update` | 社員本人のプロフィール更新 | 案 |
-| PATCH | `/profile/password` | `profile.password.update` | 社員本人のパスワード変更 | 案 |
+| GET | `/profile` | `profile.show` | 初回登録を終えた社員本人のマイページ | 作業中 |
+| PATCH | `/profile` | `profile.update` | 社員本人のプロフィール更新・任意のパスワード変更 | 作業中 |
 | GET | `/reset-password/{token}` | `password.reset` | メールから開く再設定画面 | 案 |
 | POST | `/reset-password` | `password.update` | 有効な再設定情報による更新 | 案 |
 

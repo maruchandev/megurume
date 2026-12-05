@@ -115,4 +115,6 @@ return [
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
     ],
 
+    'brand_logo_url' => env('MAIL_BRAND_LOGO_URL'),
+
 ];

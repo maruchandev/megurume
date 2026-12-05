@@ -1,49 +1,24 @@
-<!DOCTYPE html>
-<html lang="ja">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ログイン | メグルメ</title>
+<x-layouts.auth title="ログイン">
+    @if (session('status'))
+        <x-ui.alert tone="success">{{ session('status') }}</x-ui.alert>
+    @endif
 
-</head>
-<body>
-    <main>
-        <h1>メグルメ</h1>
-        <h2>ログイン</h2>
+    @error('password_reset')
+        <x-ui.alert tone="error">{{ $message }}</x-ui.alert>
+    @enderror
 
-        <form method="POST" action="{{ url('/login') }}">
-            @csrf
+    @error('token')
+        <x-ui.alert tone="error">{{ $message }}</x-ui.alert>
+    @enderror
 
-            <label for="employee_id">社員ID</label>
-            <input
-                type="text"
-                id="employee_id"
-                name="employee_id"
-                value="{{ old('employee_id') }}"
-                maxlength="30"
-                autocomplete="username"
-                required
-            >
+    <form method="POST" action="{{ route('login.store') }}" class="space-y-5">
+        @csrf
 
-            @error('employee_id')
-                <p class="error" role="alert">{{ $message }}</p>
-            @enderror
+        <x-ui.input label="社員ID" id="employee_id" name="employee_id" :value="old('employee_id')"
+            maxlength="30" autocomplete="username" :error="$errors->first('employee_id')" required />
+        <x-ui.input label="パスワード" type="password" id="password" name="password"
+            autocomplete="current-password" :error="$errors->first('password')" required />
 
-            <label for="password">パスワード</label>
-            <input
-                type="password"
-                id="password"
-                name="password"
-                autocomplete="current-password"
-                required
-            >
-
-            @error('password')
-                <p class="error" role="alert">{{ $message }}</p>
-            @enderror
-
-            <button type="submit">ログイン</button>
-        </form>
-    </main>
-</body>
-</html>
+        <x-ui.button type="submit" class="mt-2 w-full">ログイン</x-ui.button>
+    </form>
+</x-layouts.auth>

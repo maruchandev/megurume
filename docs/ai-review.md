@@ -25,16 +25,18 @@ AIに指摘があっても、それだけでマージを禁止する設定には
 
 | 重要度 | 変更の例 | モデル |
 | --- | --- | --- |
-| 低 | Markdown・テキスト・CSSのみ | Mistral経由のGLM 5.3 Flash（low） |
+| 低 | Markdown・テキスト・CSSのみ | Mistral経由のGLM 5.4（low） |
 | 通常 | 通常のPHP・Bladeなど | Mistral Large 4 |
-| 高 | Model・Migration・ルート・依存関係・Actions、権限関連の変更行 | Mistral経由のGLM 5.3（high） |
-| 最重要 | Auth・Middleware・Policy配下、破壊的なDB変更 | Gemini 4 Neon（high）。日次枠がなければGLM 5.3へ切り替えます。 |
+| 高 | Model・Migration・ルート・依存関係・Actions、権限関連の変更行 | Gemini 4 Neon（high）。日次枠がなければGLM 5.4へ切り替えます。 |
+| 最重要 | Auth・Middleware・Policy配下、破壊的なDB変更 | Gemini 4 Neon（high）。日次枠がなければGLM 5.4へ切り替えます。 |
 
 判定は目安です。ファイル名の変更前も確認しますが、設計上の重要度を完全に判定する機能ではありません。人間の確認は省略しません。
 
 通常より詳しくNeonで確認したい場合は、PRに **ai:neon** ラベルを付けた上でPushするか、PR checksの **Re-run all jobs** を実行します。ラベル追加だけでは実行しません。ラベルが付いていても日次上限は適用されます。同じコミットへのNeon実行は日本時間の同じ日に1回までとし、再実行はMistralで確認します。新しいコミットは残り枠があればNeonを利用できます。
 
-選択モデルのAPIエラー・途中切れ・不正なJSONがあれば、autoではMistralのGLM 5.3へ1回だけ切り替えます。Neonをエラー時の無制限な代替先にはしません。切り替え理由はレビュー本文に残します。
+選択モデルのAPIエラー・途中切れ・不正なJSONがあれば、autoではMistralのGLM 5.4へ1回だけ切り替えます。Neonをエラー時の無制限な代替先にはしません。切り替え理由はレビュー本文に残します。
+
+Neonの生成APIは6分、Mistralの生成APIは3分、AIレビュージョブ全体は12分で待機を打ち切ります。各試行が失敗したときは、モデル・経過時間・失敗理由をActionsログに記録します。
 
 ## Neonの1日上限
 
@@ -63,12 +65,12 @@ Settings → Secrets and variables → Actionsで設定します。APIキーはS
 | MISTRAL_API_KEY | Secret | Mistral APIキー |
 | GEMINI_MODEL | Variable | 手動geminiモード用。既定gemini-4-neon |
 | GEMINI_REASONING_EFFORT | Variable | 手動geminiモード用。既定low |
-| MISTRAL_MODEL | Variable | 手動mistralモード用。既定zai-glm-5-3 |
+| MISTRAL_MODEL | Variable | 手動mistralモード用。既定zai-glm-5-4 |
 | MISTRAL_REASONING_EFFORT | Variable | 手動mistralモード用。既定low |
 
 autoのモデルと推論設定はスクリプトのselect_routeで管理します。手動geminiモードにも日次枠は適用されます。手動mistralモードはGoogleへ送信しません。
 
-通常・低・Neonの最大出力は推論込み8,192トークン、高重要度のGLMは16,384トークンです。Mistralで失敗した後の予備GLMはlow・8,192トークンで再確認します。推論過程は投稿しません。
+通常・低の最大出力は推論込み8,192トークン、Neonは32,768トークンです。Neonの処理に失敗した後の予備GLMはhigh・16,384トークン、Mistralで失敗した後の予備GLMはlow・8,192トークンで再確認します。推論過程は投稿しません。
 
 GoogleにはGoogleのキー、MistralにはMistralのキーだけを送り、接続先URLはコード内の固定リストです。GeminiはGoogleのcountTokens・generateContent APIを使用します。キャッシュのヒットを前提にした予算計算はしません。利用可否・料金・契約に含まれる枠は各サービスの管理画面で確認してください。
 
@@ -107,4 +109,4 @@ GoogleにはGoogleのキー、MistralにはMistralのキーだけを送り、接
 python -B -m unittest discover -s .github/scripts -p "test_*.py" -v
 ```
 
-参考：[Geminiトークン計測](https://ai.google.dev/api/tokens)、[Gemini 4 Neon](https://aistudio.google.com/docs/models/gemini-4-neon)、[GLM 5.3](https://docs.mistral.ai/models/zai-glm-5-3)、[GitHubの保護ルール](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)。
+参考：[Geminiトークン計測](https://ai.google.dev/api/tokens)、[Gemini 4 Neon](https://aistudio.google.com/docs/models/gemini-4-neon)、[GLM 5.4](https://mistral.ai/news/glm-5-4/)、[GitHubの保護ルール](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)。

@@ -22,7 +22,7 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.pull_requests[0].number != null
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       # Only run the review script already accepted into the default branch.
       # Never download PR artifacts or execute the proposed application code here.
@@ -42,6 +42,6 @@ jobs:
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-4-neon' }}
           GEMINI_REASONING_EFFORT: ${{ vars.GEMINI_REASONING_EFFORT || 'low' }}
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
-          MISTRAL_MODEL: ${{ vars.MISTRAL_MODEL || 'zai-glm-5-3' }}
+          MISTRAL_MODEL: ${{ vars.MISTRAL_MODEL || 'zai-glm-5-4' }}
           MISTRAL_REASONING_EFFORT: ${{ vars.MISTRAL_REASONING_EFFORT || 'low' }}
         run: python3 -B .github/scripts/mistral_review.py

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -11,6 +12,32 @@ use Tests\TestCase;
 class PasswordSafetyTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_expired_login_form_returns_to_login_without_attempting_authentication(): void
+    {
+        $this->app->bind(ValidateCsrfToken::class, function ($app) {
+            return new class($app, $app['encrypter']) extends ValidateCsrfToken
+            {
+                protected function runningUnitTests(): bool
+                {
+                    return false;
+                }
+            };
+        });
+        $user = User::factory()->create(['failed_login_attempts' => 0]);
+
+        $this->withSession(['_token' => 'current-token'])
+            ->post(route('login.store'), [
+                '_token' => 'expired-token',
+                'employee_id' => $user->employee_id,
+                'password' => 'wrong-password',
+            ])->assertRedirect(route('login'))
+            ->assertSessionHasErrors(['employee_id' => 'ログイン画面の有効期限が切れました。もう一度入力してください。'])
+            ->assertSessionMissing('_old_input.password');
+
+        $this->assertGuest();
+        $this->assertSame(0, $user->fresh()->failed_login_attempts);
+    }
 
     #[DataProvider('validBoundaryPasswords')]
     public function test_password_at_byte_limit_can_be_registered_and_used_to_log_in(string $password): void
