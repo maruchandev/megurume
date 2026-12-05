@@ -23,7 +23,17 @@
                     <tr>
                         <td style="padding: 24px;">
                             <h1 style="margin: 0 0 16px; font-size: 22px; line-height: 1.4;">{{ $subject }}</h1>
-                            <p style="margin: 0; font-size: 16px; line-height: 1.7;">{!! nl2br(e($body)) !!}</p>
+                            @section('message')
+                                <p style="margin: 0; font-size: 16px; line-height: 1.7;">{!! nl2br(e($body)) !!}</p>
+                            @show
+                            @if ($actionUrl)
+                                <p style="margin: 16px 0 0;">
+                                    <a href="{{ $actionUrl }}"
+                                        style="display: inline-block; padding: 10px 18px; background: #166534; color: #ffffff; border-radius: 6px; font-weight: bold; text-decoration: none;"
+                                    >@yield('action-label', 'リンクを開く')</a>
+                                </p>
+                            @endif
+                            @yield('after-action')
                         </td>
                     </tr>
                 </table>

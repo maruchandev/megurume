@@ -116,11 +116,12 @@ class BudgetTests(unittest.TestCase):
         self.assertTrue(counted.args[0].endswith(":countTokens"))
         self.assertTrue(generated.args[0].endswith(":generateContent"))
         self.assertEqual(counted.kwargs["auth"], "gemini")
+        self.assertEqual(generated.kwargs["timeout"], 360)
         self.assertEqual(counted.args[3]["generateContentRequest"]["contents"], generated.args[3]["contents"])
 
     def test_api_failure_keeps_reservation_and_does_not_retry_generation(self):
         with patch.object(review, "request_json", side_effect=[{"totalTokens": 1000}, RuntimeError("HTTP 429")]) as api:
-            with self.assertRaises(RuntimeError):
+            with self.assertRaisesRegex(RuntimeError, "Neon generateContent failed: HTTP 429"):
                 review.budgeted_gemini("fake", PAYLOAD, set(), self.budget, 5, "sha")
         self.assertEqual(api.call_count, 2)
         self.assertEqual(self.store.data["days"]["2026-12-02"]["used"], 10216)

@@ -19,8 +19,13 @@ class MailSender
         $this->deliver($to, $subject, ['html' => new HtmlString($body)]);
     }
 
-    public function sendBranded(string $to, string $subject, string $body): void
-    {
+    public function sendBranded(
+        string $to,
+        string $subject,
+        string $body,
+        ?string $actionUrl = null,
+        string $view = 'emails.branded',
+    ): void {
         $logoUrl = trim((string) config('mail.brand_logo_url'));
         if (! filter_var($logoUrl, FILTER_VALIDATE_URL) || parse_url($logoUrl, PHP_URL_SCHEME) !== 'https') {
             $logoUrl = null;
@@ -29,8 +34,8 @@ class MailSender
         $this->deliver(
             $to,
             $subject,
-            ['html' => 'emails.branded', 'raw' => $body],
-            ['subject' => $subject, 'body' => $body, 'logoUrl' => $logoUrl],
+            ['html' => $view, 'raw' => $actionUrl === null ? $body : $body."\n\n".$actionUrl],
+            ['subject' => $subject, 'body' => $body, 'logoUrl' => $logoUrl, 'actionUrl' => $actionUrl],
         );
     }
 

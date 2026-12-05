@@ -22,7 +22,7 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.pull_requests[0].number != null
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       # Only run the review script already accepted into the default branch.
       # Never download PR artifacts or execute the proposed application code here.

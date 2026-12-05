@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Auth\InitialSetupController;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Middleware\EnsureEmployee;
 use Illuminate\Http\Request;
@@ -13,6 +14,14 @@ Route::view('/login', 'auth.login')->name('login');
 // ログイン処理
 Route::post('/login', [LoginController::class, 'store'])
     ->name('login.store');
+
+Route::middleware('throttle:12,1')->group(function () {
+    Route::get('/reset-password/{token}', [PasswordResetController::class, 'edit'])
+        ->name('password.reset');
+
+    Route::post('/reset-password', [PasswordResetController::class, 'update'])
+        ->name('password.update');
+});
 
 // ログインした人だけが利用できるURL
 Route::middleware('auth')->group(function () {
