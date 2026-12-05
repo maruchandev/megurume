@@ -37,7 +37,7 @@ class StoreRestaurantRequest extends FormRequest
 
             // 価格帯
             'price_min' => ['nullable', 'integer', 'min:0'],
-            'price_max' => ['nullable', 'integer', 'min:0'],
+            'price_max' => ['nullable', 'integer', 'min:0', 'gte:price_min'],
 
             // ジャンル（最低1つは必須）
             'genre_id_1' => ['required', 'integer', 'exists:genres,id'],
