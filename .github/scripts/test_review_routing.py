@@ -1,4 +1,7 @@
+import contextlib
+import io
 import unittest
+import urllib.error
 from unittest.mock import patch
 
 import mistral_review as review
@@ -93,6 +96,31 @@ class RoutingTests(unittest.TestCase):
             review.run(EVENT, REPO, github, "", "unused", provider="auto", keys={"mistral": "fake"})
         self.assertTrue(all("api.mistral.ai" in call.args[0] for call in api.call_args_list))
         self.assertEqual(api.call_args.args[3]["model"], "zai-glm-5-4")
+
+    def test_both_failures_keep_the_neon_timeout_and_mistral_finish_reason_in_the_log(self):
+        github = FakeGitHub()
+        log = io.StringIO()
+        timeout = RuntimeError("Neon generateContent failed: API request timed out")
+        incomplete = {"choices": [{"finish_reason": "length", "message": {"content": "partial"}}]}
+        with contextlib.redirect_stderr(log):
+            with patch.object(review, "budgeted_gemini", side_effect=timeout):
+                with patch.object(review, "request_json", return_value=incomplete) as api:
+                    with self.assertRaisesRegex(RuntimeError, "finish_reason=length"):
+                        review.run(EVENT, REPO, github, "", "unused", provider="auto",
+                                   keys={"mistral": "fake-mistral", "gemini": "fake-gemini"})
+        self.assertIn("gemini/gemini-4-neon", log.getvalue())
+        self.assertIn("Neon generateContent failed: API request timed out", log.getvalue())
+        self.assertIn("mistral/zai-glm-5-4", log.getvalue())
+        self.assertIn("finish_reason=length", log.getvalue())
+        self.assertNotIn("fake-gemini", log.getvalue())
+        self.assertEqual(api.call_args.kwargs["timeout"], 180)
+        self.assertEqual(github.submissions(), [])
+
+    def test_wrapped_socket_timeout_is_distinguished_from_connection_errors(self):
+        error = urllib.error.URLError(TimeoutError())
+        with patch.object(review.urllib.request, "urlopen", side_effect=error):
+            with self.assertRaisesRegex(RuntimeError, "timed out.*360s"):
+                review.request_json("https://example.com", "fake", timeout=360)
 
 
 if __name__ == "__main__":

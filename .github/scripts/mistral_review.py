@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path, PurePosixPath
@@ -15,6 +16,8 @@ MARKER = "<!-- mistral-ai-review -->"
 MAX_FILES = 30
 MAX_PATCH = 12000
 MAX_CHARACTERS = 120000
+NEON_GENERATION_TIMEOUT_SECONDS = 360
+MISTRAL_GENERATION_TIMEOUT_SECONDS = 180
 PROMPT_TEMPLATE = """あなたは、メグルメのLaravel 12 / PHP 8.3 / Bladeのコードレビュアーです。PRの変更を読み、開発者が原因と影響を確認できる日本語のレビューコメントを返してください。
 
 【入力の扱い】
@@ -154,8 +157,14 @@ def request_json(url, token, method="GET", payload=None, timeout=90, auth="beare
     except urllib.error.HTTPError as error:
         # Response bodies and request data can contain private code; do not log them.
         raise APIError(error.code) from None
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
-        raise RuntimeError("API connection or JSON response failed") from None
+    except TimeoutError:
+        raise RuntimeError(f"API request timed out (socket timeout: {timeout}s)") from None
+    except urllib.error.URLError as error:
+        if isinstance(error.reason, TimeoutError):
+            raise RuntimeError(f"API request timed out (socket timeout: {timeout}s)") from None
+        raise RuntimeError("API connection failed") from None
+    except json.JSONDecodeError:
+        raise RuntimeError("API returned invalid JSON") from None
 
 
 class GitHub:
@@ -293,12 +302,19 @@ def select_route(files, labels=()):
     return route
 
 
+def safe_finish_reason(reason):
+    if isinstance(reason, str) and re.fullmatch(r"[A-Za-z_]{1,32}", reason):
+        return reason
+    return "unknown"
+
+
 def complete_review(endpoint, token, payload, filenames):
-    response = request_json(endpoint, token, "POST", payload, timeout=180)
+    response = request_json(endpoint, token, "POST", payload, timeout=MISTRAL_GENERATION_TIMEOUT_SECONDS)
     try:
         choice = response["choices"][0]
-        if choice.get("finish_reason") != "stop":
-            raise RuntimeError("AI review was incomplete; review not submitted")
+        reason = choice.get("finish_reason")
+        if reason != "stop":
+            raise RuntimeError(f"AI review was incomplete (finish_reason={safe_finish_reason(reason)})")
         content = choice["message"]["content"]
     except (KeyError, IndexError, TypeError):
         raise RuntimeError("AI response has no review content; review not submitted") from None
@@ -319,14 +335,21 @@ def budgeted_gemini(token, payload, filenames, budget, number, sha):
                              "maxOutputTokens": payload["max_tokens"],
                              "thinkingConfig": {"thinkingLevel": (payload.get("reasoning_effort") or "low").upper()}},
     }
-    counted = request_json(base + ":countTokens", token, "POST",
-                           {"generateContentRequest": {"model": "models/" + model, **native}}, auth="gemini")
+    try:
+        counted = request_json(base + ":countTokens", token, "POST",
+                               {"generateContentRequest": {"model": "models/" + model, **native}}, auth="gemini")
+    except RuntimeError as error:
+        raise RuntimeError(f"Neon countTokens failed: {error}") from None
     if not isinstance(counted, dict):
         raise RuntimeError("Invalid Gemini token count; generation disabled")
     ticket = budget.reserve(number, sha, counted.get("totalTokens"), payload["max_tokens"])
     native["generationConfig"]["maxOutputTokens"] = ticket["output"]
     # No generation call is permitted until the atomic reservation is persisted.
-    response = request_json(base + ":generateContent", token, "POST", native, timeout=180, auth="gemini")
+    try:
+        response = request_json(base + ":generateContent", token, "POST", native,
+                                timeout=NEON_GENERATION_TIMEOUT_SECONDS, auth="gemini")
+    except RuntimeError as error:
+        raise RuntimeError(f"Neon generateContent failed: {error}") from None
     if not isinstance(response, dict):
         raise RuntimeError("Invalid Gemini response; token reservation retained")
     usage = response.get("usageMetadata")
@@ -341,8 +364,9 @@ def budgeted_gemini(token, payload, filenames, budget, number, sha):
         ticket["settlement_failed"] = True
     try:
         candidate = response["candidates"][0]
-        if candidate.get("finishReason") != "STOP":
-            raise RuntimeError("Gemini review was incomplete")
+        reason = candidate.get("finishReason")
+        if reason != "STOP":
+            raise RuntimeError(f"Gemini review was incomplete (finishReason={safe_finish_reason(reason)})")
         content = "".join(part["text"] for part in candidate["content"]["parts"]
                           if "text" in part and not part.get("thought"))
     except (KeyError, IndexError, TypeError):
@@ -440,6 +464,11 @@ def render_review(review, sha, tests_passed, omitted, model, comments=None, prov
     return "\n".join(body)
 
 
+def log_review_failure(provider, model, started_at, error):
+    elapsed = time.monotonic() - started_at
+    print(f"AI review attempt failed: {provider}/{model} after {elapsed:.1f}s: {error}", file=sys.stderr)
+
+
 def run(event, repository, github, api_key, model, reasoning_effort=None, provider="mistral", keys=None, budget=None):
     endpoints = {
         "mistral": "https://api.mistral.ai/v1/chat/completions",
@@ -500,6 +529,7 @@ def run(event, repository, github, api_key, model, reasoning_effort=None, provid
             if reasoning_effort not in {"none", "minimal", "low", "medium", "high", "xhigh", "max"}:
                 raise RuntimeError("Invalid reasoning effort; review not submitted")
             payload["reasoning_effort"] = reasoning_effort
+        started_at = time.monotonic()
         try:
             if not api_key:
                 raise RuntimeError("Selected AI API key is not configured")
@@ -514,18 +544,24 @@ def run(event, repository, github, api_key, model, reasoning_effort=None, provid
                 review = complete_review(endpoints[provider], api_key, payload,
                                          {item["file"] for item in changes})
         except RuntimeError as error:
+            log_review_failure(provider, model, started_at, error)
             if mode != "auto" or not credentials.get("mistral"):
                 raise
             # Never spend Neon automatically as a fallback. Retry once with the
-            # already validated Mistral/GLM low-effort configuration instead.
+            # already validated Mistral/GLM configuration instead.
             effort = "high" if provider == "gemini" else "low"
             limit = 16384 if effort == "high" else 8192
             route.update(provider="mistral", model="zai-glm-5-4", effort=effort, limit=limit,
                          reason=route["reason"] + f"。選択モデルの処理失敗（{error}）のためGLMへ切り替え")
             provider, model = route["provider"], route["model"]
             payload.update(model=model, reasoning_effort=effort, max_tokens=limit, temperature=0.1)
-            review = complete_review(endpoints[provider], credentials[provider], payload,
-                                     {item["file"] for item in changes})
+            started_at = time.monotonic()
+            try:
+                review = complete_review(endpoints[provider], credentials[provider], payload,
+                                         {item["file"] for item in changes})
+            except RuntimeError as fallback_error:
+                log_review_failure(provider, model, started_at, fallback_error)
+                raise
     else:
         review = {"verdict": "comment", "summary": "確認できるテキスト差分がありません。",
                   "findings": []}
