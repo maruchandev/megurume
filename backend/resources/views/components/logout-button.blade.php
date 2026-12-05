@@ -3,5 +3,5 @@
 <form method="POST" action="{{ route('logout') }}">
     @csrf
 
-    <button type="submit" @class([$buttonClass => $buttonClass !== null])>ログアウト</button>
+    <x-ui.button type="submit" variant="secondary" :class="$buttonClass">ログアウト</x-ui.button>
 </form>
