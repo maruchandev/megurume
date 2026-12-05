@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\Auth\InitialSetupController;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\ProfileController;
+use App\Http\Middleware\EnsureEmployee;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -39,4 +41,9 @@ Route::middleware('auth')->group(function () {
 
     Route::put('/initial-setup', [InitialSetupController::class, 'update'])
         ->name('initial-setup.update');
+
+    Route::middleware(EnsureEmployee::class)->group(function () {
+        Route::get('/profile', [ProfileController::class, 'show'])->name('profile.show');
+        Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    });
 });
