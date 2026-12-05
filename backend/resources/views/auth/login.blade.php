@@ -11,6 +11,18 @@
         <h1>メグルメ</h1>
         <h2>ログイン</h2>
 
+        @if (session('status'))
+            <p role="status">{{ session('status') }}</p>
+        @endif
+
+        @error('password_reset')
+            <p class="error" role="alert">{{ $message }}</p>
+        @enderror
+
+        @error('token')
+            <p class="error" role="alert">{{ $message }}</p>
+        @enderror
+
         <form method="POST" action="{{ url('/login') }}">
             @csrf
 
